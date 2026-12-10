@@ -88,3 +88,17 @@ Steps:
   for its own features, or (b) keep `playgroundFiles` and feed it from the plugin.
 - Not started in code. Needs a read of `crates/model/src/playground.rs` and the `playgroundFiles`
   callers in `web.diff` first.
+
+## Decision for step 2 (2026-12-10): use the existing page hook
+
+The web app already has a persistence mode. When the page provides `playgroundFiles` with
+`files`, `read`, `write` and `remove`, the app loads the notebook from them at start and writes
+each change back. The plugin supplies those four functions, so the web app itself does not change.
+
+- Plugin side: `src/playground.ts` in `Azurehawke/obsidian-notecraft` (tested).
+- The app's paths `browser:/NoteCraft/...` map into the vault's NoteCraft folder.
+- The app does not wait for writes, so the plugin runs all operations through one ordered queue.
+- `crates/store` `BridgeVault` (step 1) is not needed on this route. It stays in the tree, unused.
+
+Remaining: install the functions in the frame's page before the app starts (a parent-side
+installer, plus a line in the frame's boot script), then test in Obsidian.
