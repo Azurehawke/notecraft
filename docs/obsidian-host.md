@@ -42,7 +42,7 @@ under the root, so the app can reload.
 
 ## Open items
 
-- Unsaved changes on close (PdfCraft discards them with a notice; decide for NoteCraft).
+- Unsaved changes on close: saved automatically (decided by the owner, 2026-12-10). Unlike PdfCraft, which discards them.
 - Save As for pages (copy a page folder, including `assets/`).
 - Password-protected sections: the web build keeps them in browser storage today; they need a
   vault-backed store, or stay out of the Obsidian build.
