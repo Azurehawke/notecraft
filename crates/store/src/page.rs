@@ -1,10 +1,10 @@
 //! Reading and writing the content of a page.
 
 use crate::error::{Result, StoreError};
+use crate::fs;
 use crate::tree::{page_file, raw_title, read_node};
 use notecraft_formats::{boxes, frontmatter, html};
 use notecraft_model::{Container, Dir, PageFormat, container, id::new_id, justify, kv, tablecols, time::iso_now};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Pages larger than this are refused (a guard against hostile or accidental input).
@@ -77,7 +77,7 @@ pub fn versions(dir: &Path) -> Result<Vec<Version>> {
     for entry in entries {
         let entry = entry.map_err(|e| StoreError::io("read", &versions, e))?;
         let dir = entry.path();
-        if !dir.is_dir() {
+        if !fs::is_dir(&dir) {
             continue;
         }
         let info = dir.join("version.toml");
@@ -185,7 +185,7 @@ pub fn restore_version(dir: &Path, id: &str) -> Result<()> {
             return Err(StoreError::io("create", &staging, e));
         }
         let tmp = staging.join(staging_name());
-        let written = fs::OpenOptions::new().write(true).create_new(true).open(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, bytes));
+        let written = fs::create_new(&tmp, bytes);
         if let Err(e) = written {
             let _ = fs::remove_file(&tmp);
             cleanup(&staged);
@@ -240,7 +240,7 @@ fn companions(dir: &Path) -> Result<Vec<String>> {
     let mut found = ink_files(dir);
     let assets = dir.join("assets");
     // A folder that is a link to somewhere else is not the page's own.
-    if fs::symlink_metadata(&assets).is_ok_and(|m| m.file_type().is_symlink()) {
+    if fs::is_symlink(&assets) {
         return Ok(found);
     }
     let entries = match fs::read_dir(&assets) {
@@ -251,7 +251,7 @@ fn companions(dir: &Path) -> Result<Vec<String>> {
     let mut names = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|e| StoreError::io("read", &assets, e))?;
-        let kind = entry.file_type().map_err(|e| StoreError::io("read", &entry.path(), e))?;
+        let kind = entry.meta();
         let name = entry.file_name().to_string_lossy().into_owned();
         // Not a file a restore is staging beside its place.
         if kind.is_file() && !is_staging_name(&name) {
@@ -272,7 +272,7 @@ fn companion_path(dir: &Path, path: &str) -> Option<PathBuf> {
             return None;
         }
         out.push(part);
-        if fs::symlink_metadata(&out).is_ok_and(|m| m.file_type().is_symlink()) {
+        if fs::is_symlink(&out) {
             return None;
         }
     }
@@ -298,7 +298,7 @@ fn blobs_dir(dir: &Path) -> PathBuf {
 /// `versions` folder and the `blobs` folder in it is a link, which could lead outside the page.
 /// When one is, no copy is kept, read or taken away.
 fn copies_are_safe(dir: &Path) -> bool {
-    let linked = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink());
+    let linked = |p: &Path| fs::is_symlink(p);
     let hidden = dir.join(".notecraft");
     !linked(&hidden) && !linked(&version_dir(dir)) && !linked(&blobs_dir(dir))
 }
@@ -326,8 +326,7 @@ fn keep_blob(dir: &Path, bytes: &[u8]) -> Result<String> {
                 // A name nobody can know beforehand, made new here: nothing already there, a link
                 // included, is written through.
                 let tmp = blobs.join(format!(".{}.tmp", new_id()));
-                let written =
-                    fs::OpenOptions::new().write(true).create_new(true).open(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, bytes));
+                let written = fs::create_new(&tmp, bytes);
                 if let Err(e) = written {
                     let _ = fs::remove_file(&tmp);
                     return Err(StoreError::io("write", &tmp, e));
@@ -437,14 +436,14 @@ fn drop_unused_blobs(dir: &Path, versions: &[PathBuf]) {
         Ok(entries) => entries
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.is_dir() && p.file_name().and_then(|n| n.to_str()).is_some_and(valid_version_id))
+            .filter(|p| fs::is_dir(p) && p.file_name().and_then(|n| n.to_str()).is_some_and(valid_version_id))
             .collect(),
         Err(_) => return,
     };
-    if all.iter().any(|v| !v.join("version.toml").is_file()) {
+    if all.iter().any(|v| !fs::is_file(v.join("version.toml"))) {
         return;
     }
-    for version in versions.iter().chain(all.iter()).filter(|v| v.is_dir()) {
+    for version in versions.iter().chain(all.iter()).filter(|v| fs::is_dir(v)) {
         match read_manifest(version) {
             Ok(kept) => used.extend(kept.unwrap_or_default().into_iter().filter_map(|k| k.blob)),
             // A list that cannot be read may name any copy: none is taken away.
@@ -469,7 +468,7 @@ fn valid_version_id(id: &str) -> bool {
 }
 
 fn snapshot_current(dir: &Path, file: &Path, force: bool) -> Result<()> {
-    if !file.is_file() {
+    if !fs::is_file(file) {
         return Ok(());
     }
     let versions = version_dir(dir);
@@ -477,7 +476,7 @@ fn snapshot_current(dir: &Path, file: &Path, force: bool) -> Result<()> {
     let mut existing: Vec<PathBuf> = match fs::read_dir(&versions) {
         Ok(entries) => entries
             .filter_map(|entry| entry.ok().map(|e| e.path()))
-            .filter(|path| path.is_dir() && path.file_name().and_then(|n| n.to_str()).is_some_and(valid_version_id))
+            .filter(|path| fs::is_dir(path) && path.file_name().and_then(|n| n.to_str()).is_some_and(valid_version_id))
             .collect(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(StoreError::io("read", &versions, e)),
@@ -723,7 +722,7 @@ pub fn ink_files(dir: &Path) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.to_ascii_lowercase().ends_with(".svg") || !entry.path().is_file() {
+        if !name.to_ascii_lowercase().ends_with(".svg") || !fs::is_file(entry.path()) {
             continue;
         }
         let Ok(head) = read_head(&entry.path(), 4096) else { continue };
@@ -738,11 +737,7 @@ pub fn ink_files(dir: &Path) -> Vec<String> {
 /// The first `want` bytes of a file, as text. Used to look at a head without reading a
 /// drawing that may be megabytes.
 fn read_head(path: &Path, want: usize) -> std::io::Result<String> {
-    use std::io::Read;
-    let mut file = fs::File::open(path)?;
-    let mut buffer = vec![0u8; want];
-    let read = file.read(&mut buffer)?;
-    buffer.truncate(read);
+    let buffer = fs::read_prefix(path, want)?;
     Ok(String::from_utf8_lossy(&buffer).into_owned())
 }
 
@@ -1436,10 +1431,10 @@ mod tests {
         let page = crate::ops::create_node(&notebook, "Page", notecraft_model::NodeKind::Page, None, &settings).expect("page");
         fs::create_dir_all(page.join("assets")).expect("assets");
         fs::write(page.join("assets").join("a.png"), b"one").expect("asset");
-        fs::set_permissions(page.join("assets"), fs::Permissions::from_mode(0o000)).expect("lock");
+        std::fs::set_permissions(page.join("assets"), std::fs::Permissions::from_mode(0o000)).expect("lock");
         let readable = fs::read_dir(page.join("assets")).is_ok();
         let saved = save_body(&page, "changed words");
-        fs::set_permissions(page.join("assets"), fs::Permissions::from_mode(0o755)).expect("unlock");
+        std::fs::set_permissions(page.join("assets"), std::fs::Permissions::from_mode(0o755)).expect("unlock");
         saved.expect("the page is still saved");
         if !readable {
             assert_eq!(versions(&page).expect("versions")[0].files, None, "words only");
