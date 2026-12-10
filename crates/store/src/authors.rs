@@ -77,7 +77,7 @@ pub fn read(format: PageFormat, text: &str) -> Authors {
 /// Who changed the page in `dir`. A page that cannot be read has no names.
 pub fn of(dir: &Path) -> Authors {
     let Some((format, file)) = page_file(dir) else { return Authors::default() };
-    crate::fs::read_to_string(&file).map(|text| read(format, &text)).unwrap_or_default()
+    std::fs::read_to_string(&file).map(|text| read(format, &text)).unwrap_or_default()
 }
 
 /// The page file text `text` with `author` noted as having changed it: added to its names when

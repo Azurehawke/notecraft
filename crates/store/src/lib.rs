@@ -18,7 +18,6 @@ pub mod check;
 pub mod cloud;
 pub mod error;
 pub mod export;
-pub mod fs;
 pub mod links;
 pub mod ops;
 pub mod page;

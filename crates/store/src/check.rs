@@ -1,9 +1,9 @@
 //! Checks a notebook against the folder rules (see `docs/folder-format.md`).
 
-use crate::fs;
 use crate::tree::{child_dirs, folder_name, read_node};
 use notecraft_model::names;
 use std::collections::HashMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,7 +34,7 @@ fn problem(report: &mut Report, path: &Path, message: impl Into<String>) {
 
 fn walk(dir: &Path, base_len: usize, report: &mut Report, ids: &mut HashMap<String, PathBuf>) {
     report.nodes += 1;
-    if fs::is_file(dir.join("index.md")) && fs::is_file(dir.join("index.html")) {
+    if dir.join("index.md").is_file() && dir.join("index.html").is_file() {
         problem(report, dir, "both index.md and index.html exist (ambiguous; HTML is used)");
     }
     match read_node(dir) {
@@ -62,7 +62,7 @@ fn walk(dir: &Path, base_len: usize, report: &mut Report, ids: &mut HashMap<Stri
         let mut seen: HashMap<String, String> = HashMap::new();
         for e in rd.filter_map(|e| e.ok()) {
             let n = e.file_name().to_string_lossy().into_owned();
-            if fs::is_file(e.path()) && names::looks_like_conflict(&n) {
+            if e.path().is_file() && names::looks_like_conflict(&n) {
                 problem(report, dir, format!("possible sync conflict copy '{n}'"));
             }
             if let Some(prev) = seen.insert(n.to_lowercase(), n.clone()) {

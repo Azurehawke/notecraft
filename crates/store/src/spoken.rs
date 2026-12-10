@@ -188,9 +188,9 @@ mod tests {
         let book = ops::create_notebook(t.path(), "Book", Some(format), &settings).expect("notebook");
         let section = ops::create_node(&book, "Meetings", NodeKind::Section, Some(format), &settings).expect("section");
         let page = ops::create_node(&section, "Standup", NodeKind::Page, Some(format), &settings).expect("page");
-        crate::fs::create_dir_all(page.join("assets")).expect("assets");
-        crate::fs::write(page.join("assets/Meeting.wav"), b"RIFF").expect("audio");
-        crate::fs::write(page.join("assets/Silent.mp4"), b"video").expect("video");
+        std::fs::create_dir_all(page.join("assets")).expect("assets");
+        std::fs::write(page.join("assets/Meeting.wav"), b"RIFF").expect("audio");
+        std::fs::write(page.join("assets/Silent.mp4"), b"video").expect("video");
         let lines = [
             "Before the recording: budget talk elsewhere.",
             "[00:00:01.520 - 00:00:05.321] The budget for the quarter",

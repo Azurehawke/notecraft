@@ -76,14 +76,14 @@ pub fn tree_manifest(dir: &Path) -> io::Result<String> {
 /// The SHA-256 of one file's contents.
 pub fn file_hash(path: &Path) -> io::Result<String> {
     use sha2::Digest;
-    let mut file = crate::fs::open_read(path).map_err(|error| io::Error::new(error.kind(), format!("could not read {}: {error}", path.display())))?;
+    let mut file = std::fs::File::open(path).map_err(|error| io::Error::new(error.kind(), format!("could not read {}: {error}", path.display())))?;
     let mut hasher = sha2::Sha256::new();
     std::io::copy(&mut file, &mut hasher).map_err(|error| io::Error::new(error.kind(), format!("could not read {}: {error}", path.display())))?;
     Ok(format!("{:x}", hasher.finalize()))
 }
 
 fn visit(dir: &Path, base: &Path, entries: &mut Vec<(PathBuf, Entry)>) -> io::Result<()> {
-    let mut paths: Vec<PathBuf> = crate::fs::read_dir(dir)
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
         .map_err(|error| io::Error::new(error.kind(), format!("could not list {}: {error}", dir.display())))?
         .collect::<io::Result<Vec<_>>>()
         .map_err(|error| io::Error::new(error.kind(), format!("could not list {}: {error}", dir.display())))?
@@ -94,11 +94,11 @@ fn visit(dir: &Path, base: &Path, entries: &mut Vec<(PathBuf, Entry)>) -> io::Re
     for path in paths {
         let relative =
             path.strip_prefix(base).map_err(|_| io::Error::other(format!("{} is not under {}", path.display(), base.display())))?.to_path_buf();
-        let kind = crate::fs::symlink_metadata(&path)
-            .map_err(|error| io::Error::new(error.kind(), format!("could not read {}: {error}", path.display())))?;
+        let kind =
+            std::fs::symlink_metadata(&path).map_err(|error| io::Error::new(error.kind(), format!("could not read {}: {error}", path.display())))?;
         if kind.file_type().is_symlink() {
             let target =
-                crate::fs::read_link(&path).map_err(|error| io::Error::new(error.kind(), format!("could not read {}: {error}", path.display())))?;
+                std::fs::read_link(&path).map_err(|error| io::Error::new(error.kind(), format!("could not read {}: {error}", path.display())))?;
             entries.push((relative, Entry::Link(target)));
         } else if kind.is_dir() {
             entries.push((relative, Entry::Dir));
@@ -113,8 +113,8 @@ fn visit(dir: &Path, base: &Path, entries: &mut Vec<(PathBuf, Entry)>) -> io::Re
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fs;
     use crate::testing::TempDir;
+    use std::fs;
 
     fn tree(dir: &Path) {
         fs::create_dir_all(dir.join("00-start/welcome")).expect("tree");

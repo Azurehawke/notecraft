@@ -4,13 +4,13 @@
 //! CMGFM one, and keeps the ids on their paragraphs whenever the page is saved.
 
 use crate::error::{Result, StoreError};
-use crate::fs;
 use crate::page::write_atomic;
 use crate::tree::page_file;
 use notecraft_formats::{boxes, frontmatter, html, render};
 use notecraft_model::anchors::{self, Anchors};
 use notecraft_model::linked::{self, Linked, Source};
 use notecraft_model::{PageFormat, id::new_id};
+use std::fs;
 use std::path::Path;
 
 const ANCHORS: (&str, &str) = ("notecraft:anchors", "anchors");

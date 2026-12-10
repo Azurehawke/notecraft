@@ -32,7 +32,7 @@ pub struct ReadState {
 /// The `updated` stamp a page keeps in its own file, as written.
 pub fn page_stamp(dir: &Path) -> Option<String> {
     let (format, file) = page_file(dir)?;
-    let text = crate::fs::read_to_string(&file).ok()?;
+    let text = std::fs::read_to_string(&file).ok()?;
     let value = match format {
         PageFormat::Html => notecraft_formats::html::meta(&text, "notecraft:updated"),
         PageFormat::Cmgfm => notecraft_formats::frontmatter::value(&notecraft_formats::frontmatter::split_front(&text).0, "updated"),
@@ -46,7 +46,7 @@ impl ReadState {
     /// written straight away, so "now" stays the start).
     pub fn load(file: &Path) -> Self {
         let mut state = Self { file: file.to_path_buf(), since: String::new(), seen: BTreeMap::new() };
-        if let Ok(text) = crate::fs::read_to_string(file) {
+        if let Ok(text) = std::fs::read_to_string(file) {
             for line in text.lines() {
                 let Some((key, value)) = line.split_once('\t') else { continue };
                 if key == "since" {
@@ -66,15 +66,15 @@ impl ReadState {
     /// Writes the state back to its file.
     pub fn save(&self) -> std::io::Result<()> {
         if let Some(parent) = self.file.parent() {
-            crate::fs::create_dir_all(parent)?;
+            std::fs::create_dir_all(parent)?;
         }
         let mut text = format!("since\t{}\n", self.since);
         for (id, stamp) in &self.seen {
             text.push_str(&format!("{id}\t{stamp}\n"));
         }
         let tmp = self.file.with_extension("tmp");
-        crate::fs::write(&tmp, text)?;
-        crate::fs::rename(&tmp, &self.file)
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(&tmp, &self.file)
     }
 
     /// True when the page with `id` and stamp `stamp` changed after the user last read it, or
@@ -144,7 +144,7 @@ mod tests {
         let t = TempDir::new("read-state-new");
         let file = t.path().join("deep").join("read-state.tsv");
         let s = ReadState::load(&file);
-        assert!(crate::fs::is_file(&file));
+        assert!(file.is_file());
         assert!(!s.is_unread("old", Some("2020-01-01T00:00:00Z")));
         assert!(s.is_unread("new", Some("2999-01-01T00:00:00Z")));
     }

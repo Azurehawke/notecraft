@@ -8,7 +8,6 @@
 //! The resolution is lexical first (no file is touched while the path is normalised) and
 //! looks at the disk only at the end, to tell a node from a file from nothing.
 
-use crate::fs;
 use crate::tree::read_node;
 use std::path::{Component, Path, PathBuf};
 
@@ -163,9 +162,9 @@ pub fn resolve_in(roots: &[PathBuf], page_dir: &Path, href: &str) -> Link {
     if !roots.iter().any(|r| full.starts_with(r)) {
         return Link::Outside;
     }
-    if fs::is_dir(&full) {
+    if full.is_dir() {
         if read_node(&full).is_some() { Link::Node(full) } else { Link::File(full) }
-    } else if fs::is_file(&full) {
+    } else if full.is_file() {
         Link::File(full)
     } else {
         Link::Missing(full)
@@ -189,10 +188,10 @@ fn resolve_scheme_path(roots: &[PathBuf], decoded: &str) -> Link {
                 // A link that climbs out of this notebook; it may still be in another.
                 continue;
             }
-            if fs::is_dir(&full) {
+            if full.is_dir() {
                 return if read_node(&full).is_some() { Link::Node(full) } else { Link::File(full) };
             }
-            if fs::is_file(&full) {
+            if full.is_file() {
                 return Link::File(full);
             }
             inside_somewhere.get_or_insert(full);
@@ -302,8 +301,8 @@ mod tests {
         let section = crate::ops::create_node(&nb, "Section", notecraft_model::NodeKind::Section, None, &settings).expect("section");
         let a = crate::ops::create_node(&section, "Page A", notecraft_model::NodeKind::Page, None, &settings).expect("a");
         let b = crate::ops::create_node(&section, "Page B", notecraft_model::NodeKind::Page, None, &settings).expect("b");
-        crate::fs::create_dir_all(a.join("assets")).expect("assets");
-        crate::fs::write(a.join("assets").join("my notes.pdf"), b"%PDF").expect("pdf");
+        std::fs::create_dir_all(a.join("assets")).expect("assets");
+        std::fs::write(a.join("assets").join("my notes.pdf"), b"%PDF").expect("pdf");
         (t, root, a, b)
     }
 
@@ -328,7 +327,7 @@ mod tests {
         let root = t.path().join("notebooks");
         let away = t.path().join("somewhere-else");
         let settings = crate::Settings::at(t.path().join("settings.toml"));
-        crate::fs::create_dir_all(&root).expect("root");
+        std::fs::create_dir_all(&root).expect("root");
         let nb = crate::ops::create_notebook(&away, "Away", None, &settings).expect("notebook");
         let section = crate::ops::create_node(&nb, "Section", notecraft_model::NodeKind::Section, None, &settings).expect("section");
         let a = crate::ops::create_node(&section, "Page A", notecraft_model::NodeKind::Page, None, &settings).expect("a");
@@ -412,7 +411,7 @@ mod tests {
         let t = TempDir::new("links-two-away");
         let root = t.path().join("notebooks");
         let settings = crate::Settings::at(t.path().join("settings.toml"));
-        crate::fs::create_dir_all(&root).expect("root");
+        std::fs::create_dir_all(&root).expect("root");
         let page_in = |away: &str, name: &str| {
             let nb = crate::ops::create_notebook(&t.path().join(away), name, None, &settings).expect("notebook");
             let section = crate::ops::create_node(&nb, "Section", notecraft_model::NodeKind::Section, None, &settings).expect("section");
@@ -497,7 +496,7 @@ mod tests {
             assert!(matches!(resolve(&root, &a, href), Link::Missing(_) | Link::Outside), "{href}");
             assert!(matches!(resolve_in(std::slice::from_ref(&root), &a, href), Link::Missing(_) | Link::Outside), "{href}");
         }
-        crate::fs::write(a.join("assets").join("日本語.txt"), b"text").expect("a file with a Japanese name");
+        std::fs::write(a.join("assets").join("日本語.txt"), b"text").expect("a file with a Japanese name");
         assert_eq!(resolve(&root, &a, "assets/日本語.txt"), Link::File(a.join("assets").join("日本語.txt")));
     }
 

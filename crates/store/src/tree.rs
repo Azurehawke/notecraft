@@ -1,8 +1,8 @@
 //! Reading the notebook tree from folders.
 
-use crate::fs;
 use notecraft_formats::{frontmatter, html};
 use notecraft_model::{NodeColor, NodeKind, PageFormat, kv};
+use std::fs;
 use std::path::{Path, PathBuf};
 
 /// What a folder says about itself.
@@ -88,7 +88,7 @@ pub(crate) fn raw_title(format: PageFormat, text: &str) -> Option<String> {
 /// The content file of a page. If a folder has both `index.html` and `index.md`
 /// (which `check` reports), HTML wins.
 pub fn page_file(dir: &Path) -> Option<(PageFormat, PathBuf)> {
-    PageFormat::ALL.iter().map(|f| (*f, dir.join(f.file_name()))).find(|(_, p)| fs::is_file(&p))
+    PageFormat::ALL.iter().map(|f| (*f, dir.join(f.file_name()))).find(|(_, p)| p.is_file())
 }
 
 pub fn read_node(dir: &Path) -> Option<NodeInfo> {
@@ -137,7 +137,7 @@ pub fn child_dirs(dir: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<(u32, String, PathBuf)> = match listing {
         Ok(paths) => paths
             .into_iter()
-            .filter(|p| fs::is_dir(&p))
+            .filter(|p| p.is_dir())
             .map(|p| (folder_name(&p), p))
             .filter(|(n, _)| n != "assets" && !n.starts_with('.'))
             .map(|(n, p)| (read_node(&p).map(|i| i.order).unwrap_or(0), n, p))
@@ -288,7 +288,7 @@ mod tests {
         let b = ops::create_node(&nb, "Alpha", NodeKind::Section, None, &s).expect("b");
         let p = ops::create_node(&a, "Page", NodeKind::Page, None, &s).expect("p");
         assert_eq!(child_dirs(&nb), vec![a.clone(), b.clone()], "created order wins over name");
-        assert!(fs::is_dir(p.join("assets")));
+        assert!(p.join("assets").is_dir());
         assert!(child_dirs(&p).is_empty(), "assets is not a child");
     }
 

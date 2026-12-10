@@ -98,7 +98,7 @@ pub fn find(scopes: &[PathBuf], only_page: bool, limit: usize) -> Vec<Tagged> {
         }
     }
     let mut seen = std::collections::HashSet::new();
-    pages.retain(|page| seen.insert(crate::fs::canonicalize(page).unwrap_or_else(|_| page.clone())));
+    pages.retain(|page| seen.insert(std::fs::canonicalize(page).unwrap_or_else(|_| page.clone())));
     let mut out = Vec::new();
     for dir in pages {
         let Ok(page) = load_page(&dir) else { continue };

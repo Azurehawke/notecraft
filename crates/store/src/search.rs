@@ -40,7 +40,7 @@ pub fn search_in(root: &Path, elsewhere: &[PathBuf], needle: &str, limit: usize)
         collect_pages(&nb, &mut pages);
     }
     let mut seen = std::collections::HashSet::new();
-    pages.retain(|page| seen.insert(crate::fs::canonicalize(page).unwrap_or_else(|_| page.clone())));
+    pages.retain(|page| seen.insert(std::fs::canonicalize(page).unwrap_or_else(|_| page.clone())));
     let mut hits = Vec::new();
     for dir in pages {
         let Ok(page) = load_page(&dir) else { continue };
@@ -120,7 +120,7 @@ struct OcrReading {
 
 fn ink_fingerprint(path: &Path) -> std::io::Result<String> {
     use sha2::{Digest, Sha256};
-    let mut file = crate::fs::open_read(path)?;
+    let mut file = std::fs::File::open(path)?;
     let mut hash = Sha256::new();
     std::io::copy(&mut file, &mut hash)?;
     Ok(format!("{:x}", hash.finalize()))
@@ -128,7 +128,7 @@ fn ink_fingerprint(path: &Path) -> std::io::Result<String> {
 
 /// Reads OCR text and line polygons. For handwriting, only accept a reading of the current ink.
 fn read_ocr_json(path: &Path, ink: Option<&Path>) -> Option<OcrReading> {
-    let text = crate::fs::read_to_string(path).ok()?;
+    let text = std::fs::read_to_string(path).ok()?;
     let value: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
     if value.get("schema")?.as_str()? != "notecraft.ocr" || value.get("version")?.as_u64()? != 1 {
         return None;
@@ -198,7 +198,7 @@ fn pieces_of(dir: &Path) -> Vec<Piece> {
         }
     }
     let assets = dir.join("assets");
-    let mut names: Vec<PathBuf> = crate::fs::read_dir(&assets).map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
+    let mut names: Vec<PathBuf> = std::fs::read_dir(&assets).map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect()).unwrap_or_default();
     names.sort();
     // The text read from the page's handwriting is kept in assets too, named after its ink file.
     let inks = crate::page::ink_files(dir);
@@ -274,7 +274,7 @@ fn stamp_of(dir: &Path) -> Option<Stamp> {
     let now = std::time::SystemTime::now();
     let mut files = Vec::new();
     for (folder, prefix) in [(dir.to_path_buf(), ""), (dir.join("assets"), "assets/")] {
-        let Ok(entries) = crate::fs::read_dir(&folder) else { continue };
+        let Ok(entries) = std::fs::read_dir(&folder) else { continue };
         for entry in entries {
             let entry = entry.ok()?;
             let metadata = entry.metadata().ok()?;
@@ -394,7 +394,7 @@ fn ranked_pages(mut pages: Vec<PathBuf>, query: &str, limit: usize) -> Vec<Ranke
         return Vec::new();
     }
     let mut seen = std::collections::HashSet::new();
-    pages.retain(|page| seen.insert(crate::fs::canonicalize(page).unwrap_or_else(|_| page.clone())));
+    pages.retain(|page| seen.insert(std::fs::canonicalize(page).unwrap_or_else(|_| page.clone())));
     let built = built_for(&pages);
     // A page qualifies when every word of the query appears somewhere on it: its title, its text,
     // its alt text or the text read from its pictures. The ranking then orders the matches.
@@ -581,9 +581,9 @@ mod tests {
         let a = ops::create_node(&nb, "Receipts", NodeKind::Page, Some(PageFormat::Html), &s).expect("a");
         save_body(&a, "<h1>Receipts</h1><p>Paid in cash.</p><img src=\"assets/receipt.png\" alt=\"a bakery receipt\">").expect("save");
         let assets = a.join("assets");
-        crate::fs::create_dir_all(&assets).expect("assets");
-        crate::fs::write(assets.join("receipt.png"), b"not really a picture").expect("picture");
-        crate::fs::write(
+        std::fs::create_dir_all(&assets).expect("assets");
+        std::fs::write(assets.join("receipt.png"), b"not really a picture").expect("picture");
+        std::fs::write(
             assets.join("receipt.png.ocr.json"),
             ocr_json_for(&[
                 ("Sourdough 6.00", corners([10.0, 20.0, 110.0, 20.0, 110.0, 40.0, 10.0, 40.0])),
@@ -591,7 +591,7 @@ mod tests {
             ]),
         )
         .expect("ocr file");
-        crate::fs::write(assets.join("notes.txt"), "a text file the user wrote").expect("users own file");
+        std::fs::write(assets.join("notes.txt"), "a text file the user wrote").expect("users own file");
         (root, a)
     }
 
@@ -667,7 +667,7 @@ mod tests {
         let t = TempDir::new("search-malformed-lines");
         let (root, page) = picture_fixture(&t);
         let assets = page.join("assets");
-        crate::fs::write(
+        std::fs::write(
             assets.join("receipt.png.ocr.json"),
             ocr_json_for(&[
                 ("Sourdough", corners([0.0, 0.0, 110.0, 0.0, 110.0, 40.0, 10.0, 40.0])),
@@ -691,7 +691,7 @@ mod tests {
             serde_json::json!({ "text": "no polygon" }),
             serde_json::json!({ "polygon": corners([0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0]) }),
         ]);
-        crate::fs::write(page.join("assets").join("receipt.png.ocr.json"), value.to_string()).expect("ocr file");
+        std::fs::write(page.join("assets").join("receipt.png.ocr.json"), value.to_string()).expect("ocr file");
         let hits = ranked(&root, &[], "sourdough", 10);
         let hit = hits.iter().find(|h| h.path == page).expect("the page is found from its text");
         assert_eq!(hit.boxes.len(), 1, "the good line still counts: {:?}", hit.boxes);
@@ -750,9 +750,9 @@ mod tests {
         let mut stroke = notecraft_ink::Stroke::new(notecraft_ink::Tool::Pen, notecraft_ink::Rgb::BLACK, 3.0);
         stroke.dabs = vec![notecraft_ink::Dab::new(100.0, 50.0, 1.0), notecraft_ink::Dab::new(180.0, 50.0, 1.0)];
         drawing.strokes.push(stroke);
-        crate::fs::write(a.join("ink.svg"), notecraft_ink::svg::write(&drawing, notecraft_ink::svg::Flavour::Editable)).expect("ink");
+        std::fs::write(a.join("ink.svg"), notecraft_ink::svg::write(&drawing, notecraft_ink::svg::Flavour::Editable)).expect("ink");
         let assets = a.join("assets");
-        crate::fs::create_dir_all(&assets).expect("assets");
+        std::fs::create_dir_all(&assets).expect("assets");
         let mut reading: serde_json::Value = serde_json::from_str(&ocr_json_for(&[
             ("Buy marmalade", corners([100.0, 40.0, 180.0, 40.0, 180.0, 60.0, 100.0, 60.0])),
             ("Call Sam", corners([100.0, 70.0, 150.0, 70.0, 150.0, 90.0, 100.0, 90.0])),
@@ -760,7 +760,7 @@ mod tests {
         .expect("reading");
         reading["picture"]["name"] = serde_json::json!("ink.svg");
         reading["picture"]["sha256"] = serde_json::json!(ink_fingerprint(&a.join("ink.svg")).expect("fingerprint"));
-        crate::fs::write(assets.join("ink.svg.ocr.json"), reading.to_string()).expect("ocr file");
+        std::fs::write(assets.join("ink.svg.ocr.json"), reading.to_string()).expect("ocr file");
         (root, a)
     }
 
@@ -784,12 +784,12 @@ mod tests {
         let t = TempDir::new("search-ink-name-collision");
         let (root, page) = ink_fixture(&t);
         let ink = page.join("ink.svg");
-        crate::fs::write(page.join("assets/ink.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>").expect("attachment");
+        std::fs::write(page.join("assets/ink.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>").expect("attachment");
         let hits = ranked(&root, &[], "marmalade", 10);
         assert_eq!(hits[0].source, Source::Handwriting);
         assert_eq!(hits[0].picture.as_deref(), Some(ink.as_path()));
         assert_eq!(hits[0].ink_fingerprint, Some(ink_fingerprint(&ink).expect("hash")));
-        crate::fs::remove_file(ink).expect("remove the ink");
+        std::fs::remove_file(ink).expect("remove the ink");
         assert!(ranked(&root, &[], "marmalade", 10).is_empty(), "an ink reading cannot become attached-picture text");
     }
 
@@ -799,9 +799,9 @@ mod tests {
         let (root, page) = ink_fixture(&t);
         assert_eq!(ranked(&root, &[], "marmalade", 10).len(), 1);
         let ink = page.join("ink.svg");
-        let (mut drawing, _) = notecraft_ink::svg::read(&crate::fs::read_to_string(&ink).expect("ink")).expect("drawing");
+        let (mut drawing, _) = notecraft_ink::svg::read(&std::fs::read_to_string(&ink).expect("ink")).expect("drawing");
         drawing.strokes[0].dabs[0].x += 10.0;
-        crate::fs::write(&ink, notecraft_ink::svg::write(&drawing, notecraft_ink::svg::Flavour::Editable)).expect("changed ink");
+        std::fs::write(&ink, notecraft_ink::svg::write(&drawing, notecraft_ink::svg::Flavour::Editable)).expect("changed ink");
         assert!(ranked(&root, &[], "marmalade", 10).is_empty(), "an old reading no longer describes the ink");
         assert_eq!(ranked(&root, &[], "typed", 10)[0].source, Source::Page);
     }
@@ -810,10 +810,10 @@ mod tests {
     fn a_handwriting_reading_without_its_ink_file_is_not_searched() {
         let t = TempDir::new("search-ranked-ink-gone");
         let (root, page) = ink_fixture(&t);
-        crate::fs::remove_file(page.join("ink.svg")).expect("the ink file");
+        std::fs::remove_file(page.join("ink.svg")).expect("the ink file");
         assert!(ranked(&root, &[], "marmalade", 10).is_empty(), "a reading left behind by ink that was removed is not found");
         // Nor is a file named like a reading of a drawing that is not ink.
-        crate::fs::write(page.join("ink.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>").expect("a plain drawing");
+        std::fs::write(page.join("ink.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>").expect("a plain drawing");
         assert!(ranked(&root, &[], "marmalade", 10).is_empty(), "only a NoteCraft ink file has handwriting");
     }
 
@@ -822,7 +822,7 @@ mod tests {
         let t = TempDir::new("search-ranked-derived");
         let (root, page) = picture_fixture(&t);
         assert_eq!(ranked(&root, &[], "sourdough", 10).len(), 1);
-        crate::fs::remove_file(page.join("assets").join("receipt.png.ocr.json")).expect("the companion exists");
+        std::fs::remove_file(page.join("assets").join("receipt.png.ocr.json")).expect("the companion exists");
         assert!(ranked(&root, &[], "sourdough", 10).is_empty(), "the index is rebuilt from the files that remain");
     }
 
@@ -872,9 +872,9 @@ mod tests {
     /// files look a while after they were last written. Only then does the search keep their texts.
     fn age(dir: &Path, minutes_ago: u64) {
         let when = std::time::SystemTime::now() - std::time::Duration::from_secs(60 * minutes_ago);
-        for entry in crate::fs::read_dir(dir).expect("folder") {
+        for entry in std::fs::read_dir(dir).expect("folder") {
             let path = entry.expect("entry").path();
-            if crate::fs::is_dir(&path) {
+            if path.is_dir() {
                 age(&path, minutes_ago);
             } else {
                 std::fs::File::options().write(true).open(&path).expect("file").set_modified(when).expect("set the time");
@@ -915,7 +915,7 @@ mod tests {
         age(&root, 60);
         assert_eq!(ranked(&root, &[], "sourdough", 10).len(), 1);
         let assets = page.join("assets");
-        crate::fs::write(
+        std::fs::write(
             assets.join("receipt.png.ocr.json"),
             ocr_json_for(&[
                 ("Rye loaf 6.00", corners([1.0, 2.0, 3.0, 2.0, 3.0, 4.0, 1.0, 4.0])),
@@ -937,9 +937,9 @@ mod tests {
         age(&root, 60);
         assert_eq!(ranked(&root, &[], "sourdough", 10).len(), 1);
         let picture = page.join("assets").join("receipt.png");
-        crate::fs::remove_file(&picture).expect("remove the picture");
+        std::fs::remove_file(&picture).expect("remove the picture");
         assert!(ranked(&root, &[], "sourdough", 10).is_empty(), "the text of a removed picture no longer counts");
-        crate::fs::write(&picture, b"the picture again").expect("add the picture back");
+        std::fs::write(&picture, b"the picture again").expect("add the picture back");
         age(&root, 20);
         assert_eq!(ranked(&root, &[], "sourdough", 10).len(), 1, "an added picture's text counts again");
     }
@@ -950,7 +950,7 @@ mod tests {
         let root = fixture(&t);
         age(&root, 60);
         let minutes = ranked(&root, &[], "budget", 10)[0].path.clone();
-        crate::fs::remove_dir_all(&minutes).expect("delete the page");
+        std::fs::remove_dir_all(&minutes).expect("delete the page");
         assert!(ranked(&root, &[], "budget", 10).is_empty());
     }
 

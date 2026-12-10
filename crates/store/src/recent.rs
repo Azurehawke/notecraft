@@ -29,7 +29,7 @@ pub struct Edited {
 pub fn stamp(dir: &Path) -> Option<i64> {
     let (format, file) = page_file(dir)?;
     // The stamp is in the head: there is no need to read a large page to the end.
-    let text = crate::fs::read_to_string(&file).ok()?;
+    let text = std::fs::read_to_string(&file).ok()?;
     let value = match format {
         PageFormat::Html => notecraft_formats::html::meta(&text, "notecraft:updated"),
         PageFormat::Cmgfm => notecraft_formats::frontmatter::value(&notecraft_formats::frontmatter::split_front(&text).0, "updated"),
@@ -45,7 +45,7 @@ pub fn changed_at(dir: &Path) -> Option<i64> {
 
 fn file_time(dir: &Path) -> Option<i64> {
     let (_, file) = page_file(dir)?;
-    let modified = crate::fs::metadata(file).ok()?.modified().ok()?;
+    let modified = std::fs::metadata(file).ok()?.modified().ok()?;
     let secs = modified.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
     i64::try_from(secs).ok()
 }
@@ -101,7 +101,7 @@ mod tests {
 
     fn set_stamp(dir: &Path, iso: &str) {
         let (format, file) = page_file(dir).expect("page");
-        let text = crate::fs::read_to_string(&file).expect("read");
+        let text = std::fs::read_to_string(&file).expect("read");
         let out = match format {
             PageFormat::Html => notecraft_formats::html::set_meta(&text, "notecraft:updated", iso),
             PageFormat::Cmgfm => {
@@ -109,7 +109,7 @@ mod tests {
                 format!("{}{rest}", notecraft_formats::frontmatter::set_value(&front, "updated", iso))
             }
         };
-        crate::fs::write(&file, out).expect("write");
+        std::fs::write(&file, out).expect("write");
     }
 
     #[test]
@@ -143,7 +143,7 @@ mod tests {
         let section = crate::ops::create_node(&nb, "Lists", NodeKind::Section, None, &s).expect("section");
         let page = crate::ops::create_node(&section, "Plain", NodeKind::Page, Some(PageFormat::Cmgfm), &s).expect("page");
         let (_, file) = page_file(&page).expect("file");
-        crate::fs::write(&file, "just words\n").expect("write");
+        std::fs::write(&file, "just words\n").expect("write");
         let got = edited(&crate::tree::load_notebooks(t.path()), None);
         assert_eq!(got.len(), 1);
         assert!(!got[0].stamped);

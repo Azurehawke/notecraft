@@ -2,7 +2,6 @@
 //! notebook, so notebooks carry no personal settings.
 
 use crate::error::{Result, StoreError};
-use crate::fs;
 use notecraft_model::{PageFormat, kv};
 use std::path::{Path, PathBuf};
 
@@ -75,8 +74,8 @@ pub fn configured_notebooks_dir(settings: &Settings) -> Option<PathBuf> {
         return None;
     }
     let path = PathBuf::from(saved);
-    let temp = crate::fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
-    let canonical = crate::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+    let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
+    let canonical = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
     (!canonical.starts_with(temp)).then_some(path)
 }
 
@@ -99,12 +98,12 @@ impl Settings {
         }
         // Development mode: prefer local folder next to executable/cwd
         let local_dev = PathBuf::from("local/settings.toml");
-        if fs::exists(&local_dev) {
+        if local_dev.exists() {
             return Settings::at(local_dev);
         }
         // Check if we're in a development environment (local/ folder exists nearby)
         if let Ok(cwd) = std::env::current_dir()
-            && (fs::exists(cwd.join("local")) || fs::exists(cwd.join("Cargo.toml")))
+            && (cwd.join("local").exists() || cwd.join("Cargo.toml").exists())
         {
             return Settings::at(local_dev);
         }
@@ -127,32 +126,32 @@ impl Settings {
 
     /// The global default format, if one was saved and is valid.
     pub fn default_format(&self) -> Option<PageFormat> {
-        let text = crate::fs::read_to_string(&self.path).ok()?;
+        let text = std::fs::read_to_string(&self.path).ok()?;
         kv::parse(&text).get("default_format").and_then(|v| PageFormat::parse(v).ok())
     }
 
     pub fn set_default_format(&self, format: PageFormat) -> Result<()> {
         if let Some(dir) = self.path.parent() {
-            crate::fs::create_dir_all(dir).map_err(|e| StoreError::io("create", dir, e))?;
+            std::fs::create_dir_all(dir).map_err(|e| StoreError::io("create", dir, e))?;
         }
-        let mut map = crate::fs::read_to_string(&self.path).map(|t| kv::parse(&t)).unwrap_or_default();
+        let mut map = std::fs::read_to_string(&self.path).map(|t| kv::parse(&t)).unwrap_or_default();
         map.insert("default_format".into(), format.id().into());
-        crate::fs::write(&self.path, kv::render(&map)).map_err(|e| StoreError::io("write", &self.path, e))
+        std::fs::write(&self.path, kv::render(&map)).map_err(|e| StoreError::io("write", &self.path, e))
     }
 
     /// Any saved setting by key (for example `theme_mode`). Unknown keys are kept by every write.
     pub fn get(&self, key: &str) -> Option<String> {
-        let text = crate::fs::read_to_string(&self.path).ok()?;
+        let text = std::fs::read_to_string(&self.path).ok()?;
         kv::parse(&text).get(key).cloned()
     }
 
     pub fn set(&self, key: &str, value: &str) -> Result<()> {
         if let Some(dir) = self.path.parent() {
-            crate::fs::create_dir_all(dir).map_err(|e| StoreError::io("create", dir, e))?;
+            std::fs::create_dir_all(dir).map_err(|e| StoreError::io("create", dir, e))?;
         }
-        let mut map = crate::fs::read_to_string(&self.path).map(|t| kv::parse(&t)).unwrap_or_default();
+        let mut map = std::fs::read_to_string(&self.path).map(|t| kv::parse(&t)).unwrap_or_default();
         map.insert(key.to_string(), value.to_string());
-        crate::fs::write(&self.path, kv::render(&map)).map_err(|e| StoreError::io("write", &self.path, e))
+        std::fs::write(&self.path, kv::render(&map)).map_err(|e| StoreError::io("write", &self.path, e))
     }
 
     /// Presentation preferences for dates and times. Older settings use the built-in defaults.
@@ -175,7 +174,7 @@ impl Settings {
 
     /// Removes all saved application preferences. Missing settings are already at defaults.
     pub fn reset(&self) -> Result<()> {
-        match crate::fs::remove_file(&self.path) {
+        match std::fs::remove_file(&self.path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(StoreError::io("remove", &self.path, e)),
@@ -286,11 +285,11 @@ mod tests {
     fn keeps_unknown_keys_and_ignores_bad_values() {
         let t = TempDir::new("settings3");
         let p = t.path().join("settings.toml");
-        crate::fs::write(&p, "other = \"keep\"\ndefault_format = \"docx\"\n").expect("write");
+        std::fs::write(&p, "other = \"keep\"\ndefault_format = \"docx\"\n").expect("write");
         let s = Settings::at(&p);
         assert_eq!(s.default_format(), None);
         s.set_default_format(PageFormat::Cmgfm).expect("save");
-        let text = crate::fs::read_to_string(&p).expect("read");
+        let text = std::fs::read_to_string(&p).expect("read");
         assert!(text.contains("other = \"keep\""));
         assert!(text.contains("default_format = \"cmgfm\""));
     }

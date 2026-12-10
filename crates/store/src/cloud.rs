@@ -12,7 +12,6 @@
 //! tests build an `Env` over a real temporary folder laid out the way each app lays it out.
 //! Only folders that exist are reported. Nothing is created, and nothing is written.
 
-use crate::fs;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -140,7 +139,7 @@ impl Env {
 
     /// macOS File Provider folders: `~/Library/CloudStorage/<prefix>*`.
     fn cloud_storage(&self, prefix: &str) -> Vec<PathBuf> {
-        let mut found: Vec<PathBuf> = crate::fs::read_dir(self.home.join("Library").join("CloudStorage"))
+        let mut found: Vec<PathBuf> = std::fs::read_dir(self.home.join("Library").join("CloudStorage"))
             .into_iter()
             .flatten()
             .flatten()
@@ -170,10 +169,10 @@ pub fn detect(env: &Env) -> Vec<CloudFolder> {
     let mut out: Vec<CloudFolder> = Vec::new();
     for provider in Provider::ALL {
         for path in candidates(provider, env) {
-            if !fs::is_dir(&path) {
+            if !path.is_dir() {
                 continue;
             }
-            let real = crate::fs::canonicalize(&path).ok();
+            let real = std::fs::canonicalize(&path).ok();
             if out.iter().any(|f| f.path == path || (real.is_some() && f.real == real)) {
                 continue;
             }
@@ -276,7 +275,7 @@ fn candidates(provider: Provider, env: &Env) -> Vec<PathBuf> {
         // No official client on Linux. Insync keeps each account in `~/Insync/<account>`;
         // `Google Drive` is the usual name for an rclone folder.
         (Provider::GoogleDrive, Platform::Linux) => {
-            let mut accounts: Vec<PathBuf> = crate::fs::read_dir(home.join("Insync")).into_iter().flatten().flatten().map(|e| e.path()).collect();
+            let mut accounts: Vec<PathBuf> = std::fs::read_dir(home.join("Insync")).into_iter().flatten().flatten().map(|e| e.path()).collect();
             accounts.sort();
             for account in accounts {
                 c.push(account.join("Google Drive"));
@@ -332,7 +331,7 @@ fn candidates(provider: Provider, env: &Env) -> Vec<PathBuf> {
 
 /// `personal.path` and `business.path` from Dropbox's info.json.
 fn dropbox_paths(info: &Path) -> Vec<PathBuf> {
-    let Ok(text) = crate::fs::read_to_string(info) else { return Vec::new() };
+    let Ok(text) = std::fs::read_to_string(info) else { return Vec::new() };
     let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else { return Vec::new() };
     ["personal", "business"].iter().filter_map(|k| json.get(k)?.get("path")?.as_str()).filter(|p| !p.trim().is_empty()).map(PathBuf::from).collect()
 }
@@ -340,7 +339,7 @@ fn dropbox_paths(info: &Path) -> Vec<PathBuf> {
 /// Every `...\localPath=` value in a Qt settings file, as the Nextcloud and ownCloud apps write
 /// them (`0\Folders\1\localPath=/home/me/Nextcloud/`).
 fn qt_cfg_local_paths(cfg: &Path) -> Vec<PathBuf> {
-    let Ok(text) = crate::fs::read_to_string(cfg) else { return Vec::new() };
+    let Ok(text) = std::fs::read_to_string(cfg) else { return Vec::new() };
     text.lines()
         .filter_map(|line| {
             let (key, value) = line.split_once('=')?;
@@ -352,7 +351,7 @@ fn qt_cfg_local_paths(cfg: &Path) -> Vec<PathBuf> {
 
 /// A `key = "value"` line from a plain config file, as the Linux `onedrive` client writes it.
 fn config_value(file: &Path, key: &str) -> Option<String> {
-    let text = crate::fs::read_to_string(file).ok()?;
+    let text = std::fs::read_to_string(file).ok()?;
     text.lines().filter(|l| !l.trim_start().starts_with('#')).find_map(|line| {
         let (k, v) = line.split_once('=')?;
         (k.trim() == key).then(|| v.trim().trim_matches('"').to_string()).filter(|v| !v.is_empty())
@@ -370,8 +369,8 @@ fn expand_home(path: &str, home: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fs;
     use crate::testing::TempDir;
+    use std::fs;
 
     fn env(platform: Platform, home: &Path) -> Env {
         Env { platform, home: home.to_path_buf(), vars: BTreeMap::new(), drives: Vec::new() }

@@ -1,13 +1,13 @@
 //! Creating, renaming and deleting nodes.
 
 use crate::error::{Result, StoreError};
-use crate::fs;
 use crate::page::write_atomic;
 use crate::settings::{FormatSource, Settings};
 use crate::tree::{self, child_dirs, page_file, read_node};
 use notecraft_formats::{frontmatter, html, templates};
 use notecraft_model::{NodeColor, NodeKind, PageFormat, id::new_id, kv, names, time::iso_now};
 use std::collections::HashSet;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const MAX_TITLE: usize = 200;
@@ -96,7 +96,7 @@ pub fn create_notebook(root: &Path, title: &str, explicit: Option<PageFormat>, s
 /// already contains anything, so opening an ordinary folder cannot absorb its files.
 pub fn initialize_notebook(dir: &Path, title: &str, explicit: Option<PageFormat>, settings: &Settings) -> Result<PathBuf> {
     let title = clean_title(title)?;
-    if !fs::is_dir(&dir) {
+    if !dir.is_dir() {
         return Err(StoreError::NotFound(dir.display().to_string()));
     }
     let mut entries = fs::read_dir(dir).map_err(|e| StoreError::io("read", dir, e))?;
@@ -106,7 +106,13 @@ pub fn initialize_notebook(dir: &Path, title: &str, explicit: Option<PageFormat>
     let (format, _) = effective_format(None, explicit, settings);
     let file = dir.join("_node.toml");
     let node = node_file(NodeKind::Notebook, &title, &new_id(), None, Some(format));
-    fs::create_new(&file, node.as_bytes()).map_err(|e| StoreError::io("create", &file, e))?;
+    let mut output = fs::OpenOptions::new().write(true).create_new(true).open(&file).map_err(|e| StoreError::io("create", &file, e))?;
+    use std::io::Write;
+    if let Err(e) = output.write_all(node.as_bytes()) {
+        drop(output);
+        let _ = fs::remove_file(&file);
+        return Err(StoreError::io("write", &file, e));
+    }
     Ok(dir.to_path_buf())
 }
 
@@ -465,7 +471,7 @@ impl MoveError {
 /// being whole in its new place.
 fn relocate(from: &Path, to: &Path) -> std::result::Result<bool, MoveError> {
     let taken = || MoveError::Taken(StoreError::io("move", to, std::io::Error::from(std::io::ErrorKind::AlreadyExists)));
-    if fs::exists(&to) {
+    if to.exists() {
         return Err(taken());
     }
     if fs::rename(from, to).is_ok() {
@@ -528,7 +534,7 @@ fn unsupported_entry(dir: &Path) -> Option<PathBuf> {
 fn undo_merge(source: &Path, dest: &Path, moved: &[(PathBuf, PathBuf, u32)], cause: StoreError) -> StoreError {
     let mut stuck = Vec::new();
     for (from, to, was) in moved.iter().rev() {
-        let back = if fs::exists(&from) { unique_child(source, &tree::folder_name(from)) } else { from.clone() };
+        let back = if from.exists() { unique_child(source, &tree::folder_name(from)) } else { from.clone() };
         match relocate(to, &back).map_err(MoveError::into_error) {
             Ok(_) => {
                 let _ = set_node_order(&back, *was);
@@ -580,7 +586,7 @@ pub fn save_copy(node: &Path, folder: &Path) -> Result<PathBuf> {
         return Err(StoreError::invalid("only a page, section, section group or notebook can be copied"));
     }
     let folder = fs::canonicalize(folder).map_err(|e| StoreError::io("open", folder, e))?;
-    if !fs::is_dir(&folder) {
+    if !folder.is_dir() {
         return Err(StoreError::invalid("the copy goes into a folder"));
     }
     if folder.starts_with(&node) {
@@ -666,7 +672,7 @@ fn renew_ids(dir: &Path) -> Result<()> {
             }
         };
         write_atomic(&file, &updated)?;
-    } else if fs::is_file(dir.join("_node.toml")) {
+    } else if dir.join("_node.toml").is_file() {
         let file = dir.join("_node.toml");
         let text = fs::read_to_string(&file).map_err(|e| StoreError::io("read", &file, e))?;
         let line = format!("id = {}", kv::quote(&new_id()));
@@ -828,7 +834,7 @@ pub fn delete_node(root: &Path, path: &Path) -> Result<usize> {
 pub fn remove_tree(path: &Path) -> std::io::Result<()> {
     match fs::remove_dir_all(path) {
         Ok(()) => Ok(()),
-        Err(first) if fs::exists(&path) => {
+        Err(first) if path.exists() => {
             log::warn!("remove_dir_all failed, deleting entry by entry: path={path:?} error={first}");
             remove_entries(path)
         }
@@ -1022,10 +1028,10 @@ mod tests {
         fs::create_dir_all(&to).expect("someone else's");
         fs::write(to.join("b.txt"), "theirs").expect("file");
         assert!(matches!(relocate(&from, &to), Err(MoveError::Taken(_))), "the name is taken");
-        assert!(fs::is_file(from.join("a.txt")) && fs::is_file(to.join("b.txt")), "both as they were");
+        assert!(from.join("a.txt").is_file() && to.join("b.txt").is_file(), "both as they were");
         let free = t.path().join("free");
         assert!(relocate(&from, &free).map_err(MoveError::into_error).expect("moved"), "a whole move");
-        assert!(!fs::exists(&from) && fs::is_file(free.join("a.txt")));
+        assert!(!from.exists() && free.join("a.txt").is_file());
     }
 
     /// Issue #517: a section's pages go into another section after its own, in their order,
@@ -1047,7 +1053,7 @@ mod tests {
         let a_id = read_node(&a).expect("a").id;
         let sub_name = tree::folder_name(&sub);
         let merged = merge_section(&from, &into).expect("merge");
-        assert!(!fs::exists(&from), "the emptied section is gone");
+        assert!(!from.exists(), "the emptied section is gone");
         let titles: Vec<String> = child_dirs(&into).iter().filter_map(|p| read_node(p)).map(|n| n.title).collect();
         assert_eq!(titles, ["Plan", "Plan", "Budget"], "after the pages there, in their order");
         assert_eq!(merged.moved.len(), 2);
@@ -1070,12 +1076,12 @@ mod tests {
             std::os::unix::fs::symlink(&far, other.join("far")).expect("link");
             let here = create_node(&other, "Here", NodeKind::Page, None, &st).expect("here");
             assert!(merge_section(&other, &into).is_err(), "refused");
-            assert!(fs::is_dir(&far) && fs::is_dir(&here) && fs::is_dir(&other), "nothing moved");
+            assert!(far.is_dir() && here.is_dir() && other.is_dir(), "nothing moved");
             // A link inside a page: refused too, before anything moves.
             fs::remove_file(other.join("far")).expect("unlink");
             std::os::unix::fs::symlink(far.join("x"), here.join("link.png")).expect("asset link");
             assert!(merge_section(&other, &into).is_err(), "refused for a link inside a page");
-            assert!(here.join("link.png").symlink_metadata().is_ok() && fs::is_dir(&here), "nothing moved");
+            assert!(here.join("link.png").symlink_metadata().is_ok() && here.is_dir(), "nothing moved");
         }
     }
 
@@ -1153,7 +1159,7 @@ mod tests {
             let info = read_node(&copy).expect("a node");
             assert_eq!(info.kind, kind);
             assert_ne!(info.id, read_node(node).expect("original").id, "{kind:?}: an id of its own");
-            assert!(!fs::exists(copy.join(".notecraft")), "{kind:?}: no history or recycle bin");
+            assert!(!copy.join(".notecraft").exists(), "{kind:?}: no history or recycle bin");
         }
         // The copied page is whole: its words and its files.
         let copied_page = fs::canonicalize(&out).expect("out").join(tree::folder_name(&page));
@@ -1228,7 +1234,7 @@ mod tests {
         // Changing the global setting later does not change this notebook.
         s.set_default_format(PageFormat::Html).expect("set");
         let page = create_node(&nb, "P", NodeKind::Page, None, &s).expect("page");
-        assert!(fs::is_file(page.join("index.md")), "the notebook's own setting wins over the global one");
+        assert!(page.join("index.md").is_file(), "the notebook's own setting wins over the global one");
     }
 
     #[test]
@@ -1284,9 +1290,9 @@ mod tests {
 
         // Copy: the original stays, the copy has everything and new ids, and goes last.
         let copy = copy_node(&page, &b).expect("copy");
-        assert!(fs::is_dir(&page), "the original is still there");
+        assert!(page.is_dir(), "the original is still there");
         assert_eq!(fs::read_to_string(copy.join("assets").join("note.txt")).expect("the file came along"), "kept");
-        assert!(fs::is_file(copy.join("ink.svg")), "and the ink");
+        assert!(copy.join("ink.svg").is_file(), "and the ink");
         let copied_sub = node_children(&copy).into_iter().next().expect("the subpage came along");
         assert_ne!(id_of(&copy), page_id, "the copy has an id of its own");
         assert_ne!(id_of(&copied_sub), sub_id, "and so does its subpage");
@@ -1295,7 +1301,7 @@ mod tests {
 
         // Move: into B again, where its folder name is taken now, so it gets the next free one.
         let moved = move_node(&page, &b).expect("move");
-        assert!(!fs::exists(&page), "it left section A");
+        assert!(!page.exists(), "it left section A");
         assert_ne!(moved, copy, "the copy is not overwritten");
         assert_eq!(id_of(&moved), page_id, "a moved page is the same page");
         assert!(moved.join("assets").join("note.txt").is_file(), "with its files");
@@ -1471,8 +1477,8 @@ mod tests {
         assert!(delete_node(&r, t.path()).is_err(), "never outside the root");
         assert!(delete_node(&r, &p.join("assets")).is_err(), "assets is not a node");
         assert_eq!(delete_node(&r, &p).expect("delete"), 2);
-        assert!(!fs::exists(&p));
-        assert!(fs::exists(&nb));
+        assert!(!p.exists());
+        assert!(nb.exists());
     }
 
     /// The fallback `remove_tree` takes on a VirtualBox share, where `remove_dir_all` fails
@@ -1489,8 +1495,8 @@ mod tests {
         fs::write(p.join("assets").join("a.docx"), b"x").expect("attachment");
 
         remove_entries(&nb).expect("delete entry by entry");
-        assert!(!fs::exists(&nb), "the notebook folder is gone");
-        assert!(fs::exists(&r), "the notebooks folder is kept");
+        assert!(!nb.exists(), "the notebook folder is gone");
+        assert!(r.exists(), "the notebooks folder is kept");
     }
 
     /// The same delete through a verbatim network share path (`\\?\UNC\...`), the form a
@@ -1506,9 +1512,9 @@ mod tests {
         let local = tree::display_path(&fs::canonicalize(&nb).expect("canonical"));
         let (drive, rest) = local.split_once(":\\").expect("a drive path");
         let shared = PathBuf::from(format!(r"\\?\UNC\localhost\{drive}$\{rest}"));
-        assert!(fs::is_dir(&shared), "the admin share reaches the notebook: {shared:?}");
+        assert!(shared.is_dir(), "the admin share reaches the notebook: {shared:?}");
 
         remove_tree(&shared).expect("delete through the share");
-        assert!(!fs::exists(&nb));
+        assert!(!nb.exists());
     }
 }
