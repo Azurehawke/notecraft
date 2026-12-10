@@ -52,3 +52,27 @@ under the root, so the app can reload.
 - Save As for pages (copy a page folder, including `assets/`).
 - Password-protected sections: left out of the Obsidian build (decided by the owner, 2026-12-10).
 - Testing: the wasm build can't run in this sandbox. The first check is CI.
+
+## Implementation plan (option A: through the existing patch files)
+
+The web app is not tracked in this repository. The web build creates `apps/notecraft-web` from
+`.github/web-build/web.diff` (new files) and `.github/web-build/patches.yaml` (edits to existing
+files). The bridge goes in through those two files.
+
+Storage: the store reads and writes through the `Vault` trait in `crates/store/src/fs.rs` (the
+storage seam on `feat/storage-seam`). The web build can install its own `Vault` with `set_vault`.
+
+Key constraint: `Vault` is synchronous, and messages to the plugin are asynchronous. So the bridge
+holds the whole notebook in memory:
+1. On start, the plugin sends the full file list and contents under the root.
+2. Reads come from memory and never wait on the plugin.
+3. Writes update memory at once and go into a queue that the plugin drains asynchronously
+   (the autosave pause from above applies to that queue).
+4. The plugin acknowledges each write. A failed write stays in the queue and shows a notice.
+
+Steps:
+- Step 1: a `BridgeVault` (memory copy plus write queue) as a new file in `web.diff`.
+- Step 2: a `patches.yaml` entry that installs it at web start, in place of the session-only host.
+- Step 3: the plugin side: load the bundle, send the tree, and drain the queue (`src/bridge.ts`
+  already handles the requests).
+- Each step needs a build on the server (about 10 minutes) and a test in the browser.
