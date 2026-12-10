@@ -25,6 +25,11 @@ semver = { version = "1", features = ["serde"] }
 [dev-dependencies]
 flate2 = "1"
 
+# In the browser build (NoteCraft's web app), getrandom needs its browser backend; the build
+# also sets getrandom_backend="wasm_js" in .cargo/config.toml.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.3", features = ["wasm_js"] }
+
 [target.'cfg(unix)'.dependencies]
 flate2 = "1"
 tar = { version = "0.4", default-features = false }
