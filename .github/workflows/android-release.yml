@@ -1,0 +1,95 @@
+name: Android release
+
+# Builds NoteCraft for Android (arm64 APK) and publishes it as the `notecraft-android-latest`
+# prerelease, the release the tablet checks at start. Its title carries the release name and the
+# build number ("NoteCraft for Android v0.1 (build N)"); the build number is the commit count on
+# the branch, so it grows with every commit and the tablet can tell a newer build.
+#
+# Publishing needs the release key (secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+# ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD). Without them the APK would be signed with a throwaway
+# key, which cannot update an installed copy, so this workflow builds but does not publish.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Build and publish the Android APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restore pinned cargo-ndk
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-ubuntu24-${{ runner.arch }}-${{ hashFiles('android/ci-setup.sh', 'rust-toolchain.toml') }}
+      - name: Install the Android SDK packages, the Rust target and cargo-ndk
+        run: bash android/ci-setup.sh
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: android
+          save-if: false
+      - name: Build number and release name
+        run: |
+          set -euo pipefail
+          build="$(git rev-list --count HEAD)"
+          {
+            echo "NOTECRAFT_ANDROID_BUILD=$build"
+            echo "NOTECRAFT_ANDROID_VERSION_CODE=$build"
+            echo "NOTECRAFT_ANDROID_VERSION_NAME=0.1"
+          } >> "$GITHUB_ENV"
+          echo "Build $build, release v0.1"
+      - name: Write the release key
+        id: key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/notecraft-release.keystore"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/notecraft-release.keystore" >> "$GITHUB_ENV"
+            echo "signing=release" >> "$GITHUB_OUTPUT"
+          else
+            echo "signing=throwaway" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build the APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash android/build.sh
+      - name: Verify the APK
+        run: bash android/test.sh
+      - name: Remove the release key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/notecraft-release.keystore"
+      - name: Publish as the notecraft-android-latest prerelease
+        if: steps.key.outputs.signing == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk="$(ls dist/android/notecraft-*-android-arm64.apk)"
+          gh release delete notecraft-android-latest --yes --cleanup-tag || true
+          gh release create notecraft-android-latest "$apk" \
+            --prerelease --target "$GITHUB_SHA" \
+            --title "NoteCraft for Android v0.1 (build $NOTECRAFT_ANDROID_BUILD)" \
+            --notes "Built from ${GITHUB_SHA::7}. Install the APK on the tablet; Android asks before it replaces an installed copy."
+      - name: Refuse to publish without the release key
+        if: steps.key.outputs.signing != 'release'
+        run: |
+          echo "::error::No release key in the secrets, so nothing was published. Add ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD."
+          exit 1

@@ -18,8 +18,12 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.File;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 
 /**
@@ -286,5 +290,44 @@ public class NoteCraftActivity extends NativeActivity {
             }
         }
         return String.join("\n", roots);
+    }
+
+    /** GitHub's answer for a GET of an https URL, as text, or null when it failed. Android's own TLS
+     *  and trusted roots are used. Only the update check calls this, and the body is capped. */
+    public static String httpGet(String address) {
+        final int maxBytes = 1 << 20;
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(address);
+            if (!"https".equals(url.getProtocol())) {
+                return null;
+            }
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setConnectTimeout(10_000);
+            connection.setReadTimeout(10_000);
+            connection.setRequestProperty("Accept", "application/vnd.github+json");
+            connection.setRequestProperty("User-Agent", "NoteCraft-Android");
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) {
+                Log.w("NoteCraft", "update check: HTTP " + status);
+                return null;
+            }
+            try (InputStream in = connection.getInputStream()) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] chunk = new byte[8192];
+                int n;
+                while ((n = in.read(chunk)) >= 0 && out.size() <= maxBytes) {
+                    out.write(chunk, 0, n);
+                }
+                return new String(out.toByteArray(), StandardCharsets.UTF_8);
+            }
+        } catch (IOException | RuntimeException e) {
+            Log.w("NoteCraft", "update check: " + e);
+            return null;
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
     }
 }

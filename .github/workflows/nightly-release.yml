@@ -35,8 +35,7 @@
 name: Nightly release
 
 on:
-  schedule:
-    - cron: "0 7 * * *" # 00:00 MST (UTC-7)
+  # The daily schedule is off on this fork (owner's decision, 2026-12-10). Run it by hand only.
   workflow_dispatch:
     inputs:
       force:

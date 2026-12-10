@@ -183,3 +183,18 @@ pub fn storage_roots() -> Vec<PathBuf> {
     .map(|roots| roots.lines().filter(|line| !line.is_empty()).map(PathBuf::from).collect())
     .unwrap_or_default()
 }
+
+// ---- The update check ----
+
+/// GitHub's answer for an https GET (the update check's only network call on Android), or `None`
+/// when it failed. The activity does the request with Android's own TLS and trusted roots.
+pub fn https_get(url: &str) -> Option<String> {
+    call("httpGet", |env, class| {
+        let address = env.new_string(url)?;
+        let text = env
+            .call_static_method(class, jni_str!("httpGet"), jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"), &[JValue::Object(&address)])?
+            .l()?;
+        string_of(env, text)
+    })
+    .flatten()
+}

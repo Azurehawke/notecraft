@@ -40,6 +40,16 @@ VERSION="$(tr -d '\r' < Cargo.toml | sed -n '/^\[workspace.package\]/,/^\[/s/^ve
 IFS=. read -r MAJOR MINOR PATCH <<<"${VERSION%%-*}"
 VERSION_CODE=$((MAJOR * 1000000 + MINOR * 1000 + PATCH))
 (( VERSION_CODE > 0 )) || { echo "version $VERSION gives no Android version code" >&2; exit 1; }
+# The published Android line (the fork's notecraft-android-latest release) sets its own name and
+# code: the name is the release it belongs to, the code is the build number, which grows with
+# every commit on main. Desktop keeps the workspace version.
+if [[ -n "${NOTECRAFT_ANDROID_VERSION_NAME:-}" ]]; then
+    VERSION="$NOTECRAFT_ANDROID_VERSION_NAME"
+fi
+if [[ -n "${NOTECRAFT_ANDROID_VERSION_CODE:-}" ]]; then
+    [[ "$NOTECRAFT_ANDROID_VERSION_CODE" =~ ^[0-9]+$ ]] || { echo "NOTECRAFT_ANDROID_VERSION_CODE must be a whole number" >&2; exit 1; }
+    VERSION_CODE="$NOTECRAFT_ANDROID_VERSION_CODE"
+fi
 
 MIN_SDK=26
 TARGET_SDK=35

@@ -203,6 +203,10 @@ impl eframe::App for Shell {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // The start check: once per run, after the first-use wizard, unless Options turned it off.
+        notecraft_ui_egui::android_update::start_check(self.app.update_check_at_start() && self.app.first_use_done());
+        notecraft_ui_egui::android_update::poll(&ctx);
+        notecraft_ui_egui::android_update::dialog(&ctx);
         // Android may stop the app at any time once it leaves the screen: losing the focus
         // writes the page now rather than when the autosave would.
         let focused = ctx.input(|i| i.focused);

@@ -41,6 +41,7 @@ pub mod picturesource;
 pub mod screenclip;
 pub mod softkeyboard;
 pub mod spelling;
+pub mod android_update;
 pub mod update;
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 pub mod videoplay;
