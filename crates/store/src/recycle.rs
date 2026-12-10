@@ -1,9 +1,9 @@
 //! A notebook-local recycle bin for pages, sections and section groups.
 
 use crate::error::{Result, StoreError};
+use crate::fs;
 use crate::tree;
 use notecraft_model::{NodeKind, id::new_id, kv, time::iso_now};
-use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,10 +29,10 @@ fn bin(notebook: &Path) -> PathBuf {
 
 fn checked_bin(notebook: &Path, create: bool) -> Result<PathBuf> {
     let meta = notebook.join(".notecraft");
-    if create && !meta.exists() {
+    if create && !fs::exists(&meta) {
         fs::create_dir(&meta).map_err(|e| StoreError::io("create", &meta, e))?;
     }
-    if !meta.exists() {
+    if !fs::exists(&meta) {
         return Ok(bin(notebook));
     }
     let meta_real = canonical(&meta)?;
@@ -40,10 +40,10 @@ fn checked_bin(notebook: &Path, create: bool) -> Result<PathBuf> {
         return Err(StoreError::invalid("the notebook metadata folder points outside this notebook"));
     }
     let dir = meta.join("recycle-bin");
-    if create && !dir.exists() {
+    if create && !fs::exists(&dir) {
         fs::create_dir(&dir).map_err(|e| StoreError::io("create", &dir, e))?;
     }
-    if !dir.exists() {
+    if !fs::exists(&dir) {
         return Ok(dir);
     }
     let real = canonical(&dir)?;
@@ -116,7 +116,7 @@ pub fn list(notebook: &Path) -> Result<Vec<Recycled>> {
     let mut result = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|e| StoreError::io("read", &dir, e))?.path();
-        if !entry.is_dir() {
+        if !fs::is_dir(&entry) {
             continue;
         }
         let manifest = entry.join("recycled.toml");
@@ -170,7 +170,7 @@ pub fn restore(notebook: &Path, id: &str) -> Result<()> {
     let Some(parent) = destination.parent() else {
         return Err(StoreError::invalid("the original section no longer exists"));
     };
-    if !parent.is_dir() || !canonical(parent)?.starts_with(&notebook) {
+    if !fs::is_dir(&parent) || !canonical(parent)?.starts_with(&notebook) {
         return Err(StoreError::invalid("the original section no longer exists"));
     }
     fs::rename(entry.join("item"), &destination).map_err(|e| StoreError::io("restore", &destination, e))?;
@@ -184,7 +184,7 @@ pub fn purge(notebook: &Path, id: &str) -> Result<()> {
     }
     let notebook = canonical(notebook)?;
     let entry = checked_bin(&notebook, false)?.join(id);
-    if !entry.join("recycled.toml").is_file() {
+    if !fs::is_file(entry.join("recycled.toml")) {
         return Err(StoreError::NotFound(format!("recycle-bin item {id}")));
     }
     crate::ops::remove_tree(&entry).map_err(|e| StoreError::io("purge", &entry, e))
@@ -207,9 +207,9 @@ mod tests {
         let items = list(&notebook).expect("list");
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].title, "Page");
-        assert!(!page.exists());
+        assert!(!fs::exists(&page));
         restore(&notebook, &items[0].id).expect("restore");
-        assert!(page.is_dir());
+        assert!(fs::is_dir(&page));
         let items = list(&notebook).expect("empty bin");
         assert!(items.is_empty());
 

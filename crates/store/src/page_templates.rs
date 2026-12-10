@@ -16,13 +16,13 @@
 //! is already there.
 
 use crate::error::{Result, StoreError};
+use crate::fs;
 use crate::ops;
 use crate::page::{set_appearance, write_atomic};
 use crate::settings::Settings;
 use crate::tree::{self, page_file, read_node};
 use notecraft_formats::{frontmatter, html, markdown, render};
 use notecraft_model::{NodeKind, PageFormat, kv, names, time::iso_now};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 /// A starting page that ships with NoteCraft.
@@ -382,7 +382,7 @@ pub fn new_page(template: &Template, parent: &Path, settings: &Settings) -> Resu
 /// Takes away a page folder's hidden `.notecraft` folder (its versions).
 fn drop_history(page: &Path) {
     let hidden = page.join(".notecraft");
-    if hidden.is_dir() {
+    if fs::is_dir(&hidden) {
         let _ = ops::remove_tree(&hidden);
     }
 }
@@ -511,12 +511,12 @@ mod tests {
         fs::write(page.join("assets").join("diagram.txt"), "a file").expect("asset");
         fs::create_dir_all(page.join(".notecraft").join("versions")).expect("history");
         let sub = ops::create_node(&page, "Subpage", NodeKind::Page, None, &settings).expect("subpage");
-        assert!(sub.is_dir());
+        assert!(fs::is_dir(&sub));
 
         let kept = save(&root, &page, "Lab Report").expect("save as template");
         assert!(kept.starts_with(folder(&root)));
-        assert!(!kept.join("subpage").exists(), "subpages are not part of a template");
-        assert!(!kept.join(".notecraft").exists(), "nor is the page's history");
+        assert!(!fs::exists(kept.join("subpage")), "subpages are not part of a template");
+        assert!(!fs::exists(kept.join(".notecraft")), "nor is the page's history");
         let template = find(&root, "saved:lab-report").expect("listed");
         assert_eq!((template.name.as_str(), template.category), ("Lab Report", Category::Mine));
         // The notebooks folder's tree does not show the templates.

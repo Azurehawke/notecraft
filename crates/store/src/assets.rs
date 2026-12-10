@@ -2,10 +2,10 @@
 //! `assets` folder, and linked from the page by a relative path (`assets/name.png`).
 
 use crate::error::{Result, StoreError};
+use crate::fs;
 use crate::tree::page_file;
 use notecraft_model::names;
 use std::collections::HashSet;
-use std::fs;
 use std::path::Path;
 
 #[cfg(target_os = "windows")]
@@ -74,7 +74,7 @@ fn set_recorded(page_dir: &Path, icon: &str, recorded: bool) -> Result<()> {
 /// Whether a file of this name in the page's `assets` folder may be written as an icon: there
 /// is none yet, or the one there is an icon NoteCraft made. A user's own file is never replaced.
 fn icon_slot_free(page_dir: &Path, icon: &str) -> bool {
-    !page_dir.join("assets").join(icon).exists() || is_generated_icon(page_dir, icon)
+    !fs::exists(page_dir.join("assets").join(icon)) || is_generated_icon(page_dir, icon)
 }
 
 pub fn ensure_icon(page_dir: &Path, file_name: &str) -> Result<()> {
@@ -471,7 +471,7 @@ pub fn remove(page_dir: &Path, name: &str) -> Result<()> {
         return Err(StoreError::invalid("that is not a file in this page's folder"));
     }
     let file = page_dir.join("assets").join(name);
-    if !file.is_file() {
+    if !fs::is_file(&file) {
         return Err(StoreError::NotFound(format!("no attachment called {name}")));
     }
     // Generated application icons belong to the attachment, not to the user's file list. Which
@@ -482,7 +482,7 @@ pub fn remove(page_dir: &Path, name: &str) -> Result<()> {
     fs::remove_file(&file).map_err(|e| StoreError::io("remove", &file, e))?;
     for icon in icons {
         let path = page_dir.join("assets").join(&icon);
-        if path.is_file() {
+        if fs::is_file(&path) {
             fs::remove_file(&path).map_err(|e| StoreError::io("remove", &path, e))?;
         }
         set_recorded(page_dir, &icon, false)?;
@@ -513,7 +513,7 @@ pub fn list(page_dir: &Path) -> Vec<(String, u64)> {
     let mut out: Vec<(String, u64)> = match fs::read_dir(page_dir.join("assets")) {
         Ok(rd) => rd
             .filter_map(|e| e.ok())
-            .filter(|e| e.path().is_file())
+            .filter(|e| fs::is_file(e.path()))
             .map(|e| (e.file_name().to_string_lossy().into_owned(), e.metadata().map(|m| m.len()).unwrap_or(0)))
             .filter(|(name, _)| !owners.owns(page_dir, name))
             .collect(),
@@ -797,7 +797,7 @@ mod tests {
         assert_eq!(list(&p), vec![("brief.docx".to_string(), 8)], "the icon is not one of the user's files");
 
         remove(&p, "brief.docx").expect("remove");
-        assert!(!p.join("assets").join(icon).exists(), "the icon went with it");
+        assert!(!fs::exists(p.join("assets").join(icon)), "the icon went with it");
         assert!(recorded_icons(&p).is_empty(), "and so did its record");
     }
 
@@ -824,8 +824,8 @@ mod tests {
             let names: Vec<String> = list(&p).into_iter().map(|(n, _)| n).collect();
             assert_eq!(names, vec!["old.pdf", "old.pdf.svg"], "{format:?}: the card's icon is hidden, a picture shown on its own is not");
             remove(&p, "old.pdf").expect("remove");
-            assert!(!p.join("assets/old.pdf.png").exists(), "{format:?}: the card's icon went with it");
-            assert!(p.join("assets/old.pdf.svg").is_file(), "{format:?}: the other picture stayed");
+            assert!(!fs::exists(p.join("assets/old.pdf.png")), "{format:?}: the card's icon went with it");
+            assert!(fs::is_file(p.join("assets/old.pdf.svg")), "{format:?}: the other picture stayed");
         }
     }
 
@@ -846,7 +846,7 @@ mod tests {
         assert_eq!(attach_bytes(&p, "../../evil name.txt", b"x").expect("a"), "assets/evil-name.txt");
         assert_eq!(attach_bytes(&p, "CON", b"x").expect("b"), "assets/file-CON");
         assert!(p.join("assets").join("evil-name.txt").is_file());
-        assert!(!t.path().join("evil name.txt").exists());
+        assert!(!fs::exists(t.path().join("evil name.txt")));
     }
 
     #[test]
@@ -859,10 +859,10 @@ mod tests {
         assert_eq!(link, "assets/source-clip.mp4");
         assert_eq!(fs::read(p.join(&link)).expect("read"), b"video");
         assert!(
-            p.join("assets/source-clip.mp4.png").is_file() || p.join("assets/source-clip.mp4.svg").is_file(),
+            fs::is_file(p.join("assets/source-clip.mp4.png")) || fs::is_file(p.join("assets/source-clip.mp4.svg")),
             "attachment gets a secondary icon artifact"
         );
-        assert!(src.exists(), "the original stays");
+        assert!(fs::exists(&src), "the original stays");
         assert!(attach_file(&p, t.path()).is_err(), "a folder cannot be attached");
         assert!(attach_file(&p, &t.path().join("missing")).is_err());
     }
@@ -879,7 +879,7 @@ mod tests {
 
         let png = fs::read(p.join("assets").join("shell-icon-check.docx.png")).expect("shell PNG");
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "the Shell result is a PNG sidecar");
-        assert!(!p.join("assets").join("shell-icon-check.docx.svg").exists(), "a native Shell icon does not need the SVG fallback");
+        assert!(!fs::exists(p.join("assets").join("shell-icon-check.docx.svg")), "a native Shell icon does not need the SVG fallback");
     }
 
     /// The same page reached as a verbatim network share (`\\?\UNC\...`), the way a notebook
@@ -898,7 +898,7 @@ mod tests {
         ensure_icon(&shared, "share-check.docx").expect("icon");
 
         assert!(p.join("assets").join("share-check.docx.png").is_file(), "the Shell icon is made through the share");
-        assert!(!p.join("assets").join("share-check.docx.svg").exists(), "no SVG fallback on a share");
+        assert!(!fs::exists(p.join("assets").join("share-check.docx.svg")), "no SVG fallback on a share");
     }
 
     #[test]

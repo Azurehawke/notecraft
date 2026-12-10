@@ -37,6 +37,10 @@ impl Meta {
     pub fn is_symlink(&self) -> bool {
         self.symlink
     }
+    /// The kind of entry, as `std::fs::Metadata::file_type` gives it.
+    pub fn file_type(&self) -> Meta {
+        *self
+    }
     pub fn modified(&self) -> io::Result<SystemTime> {
         self.modified.ok_or_else(|| io::Error::new(io::ErrorKind::Unsupported, "no modification time"))
     }
@@ -72,6 +76,14 @@ impl Entry {
     pub fn meta(&self) -> Meta {
         self.meta
     }
+    /// The entry's metadata, as `std::fs::DirEntry::metadata` gives it (without following links).
+    pub fn metadata(&self) -> io::Result<Meta> {
+        Ok(self.meta)
+    }
+    /// The kind of entry, as `std::fs::DirEntry::file_type` gives it.
+    pub fn file_type(&self) -> io::Result<Meta> {
+        Ok(self.meta)
+    }
 }
 
 /// A folder listing, in the same shape `std::fs::read_dir` gives.
@@ -98,6 +110,11 @@ pub trait Vault: Send + Sync {
     fn remove_dir_all(&self, path: &Path) -> io::Result<()>;
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     fn copy(&self, from: &Path, to: &Path) -> io::Result<u64>;
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf>;
+    fn remove_dir(&self, path: &Path) -> io::Result<()>;
+    fn read_link(&self, path: &Path) -> io::Result<PathBuf>;
+    /// A reader over the file, for a stream too large to hold in memory.
+    fn open_read(&self, path: &Path) -> io::Result<Box<dyn Read + Send>>;
 }
 
 /// The desktop's file system, through `std::fs`.
@@ -128,7 +145,14 @@ impl Vault for Disk {
     }
     fn create_new(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
         use std::io::Write;
-        std::fs::OpenOptions::new().write(true).create_new(true).open(path)?.write_all(bytes)
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+        if let Err(error) = file.write_all(bytes) {
+            // The file was made here, so a failed write leaves nothing behind.
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            return Err(error);
+        }
+        Ok(())
     }
     fn metadata(&self, path: &Path) -> io::Result<Meta> {
         std::fs::metadata(path).map(meta_of)
@@ -163,6 +187,18 @@ impl Vault for Disk {
     }
     fn copy(&self, from: &Path, to: &Path) -> io::Result<u64> {
         std::fs::copy(from, to)
+    }
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+        std::fs::canonicalize(path)
+    }
+    fn remove_dir(&self, path: &Path) -> io::Result<()> {
+        std::fs::remove_dir(path)
+    }
+    fn read_link(&self, path: &Path) -> io::Result<PathBuf> {
+        std::fs::read_link(path)
+    }
+    fn open_read(&self, path: &Path) -> io::Result<Box<dyn Read + Send>> {
+        Ok(Box::new(std::fs::File::open(path)?))
     }
 }
 
@@ -222,6 +258,18 @@ pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
 }
 pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
     vault().copy(from.as_ref(), to.as_ref())
+}
+pub fn canonicalize(path: impl AsRef<Path>) -> io::Result<PathBuf> {
+    vault().canonicalize(path.as_ref())
+}
+pub fn remove_dir(path: impl AsRef<Path>) -> io::Result<()> {
+    vault().remove_dir(path.as_ref())
+}
+pub fn read_link(path: impl AsRef<Path>) -> io::Result<PathBuf> {
+    vault().read_link(path.as_ref())
+}
+pub fn open_read(path: impl AsRef<Path>) -> io::Result<Box<dyn Read + Send>> {
+    vault().open_read(path.as_ref())
 }
 
 // ---- The path questions the store asks (`Path::is_file` and friends, through the vault) ----

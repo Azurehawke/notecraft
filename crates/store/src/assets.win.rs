@@ -24,7 +24,7 @@ pub(super) fn shell_icon(source: &Path, target: &Path) -> Result<(), String> {
         let detail = if !stderr.is_empty() { stderr } else { stdout };
         return Err(format!("PowerShell exited with {}: {detail}", output.status));
     }
-    if !target.is_file() {
+    if !fs::is_file(&target) {
         return Err("PowerShell reported success but wrote no PNG".to_string());
     }
     Ok(())

@@ -298,7 +298,7 @@ fn blobs_dir(dir: &Path) -> PathBuf {
 /// `versions` folder and the `blobs` folder in it is a link, which could lead outside the page.
 /// When one is, no copy is kept, read or taken away.
 fn copies_are_safe(dir: &Path) -> bool {
-    let linked = |p: &Path| fs::is_symlink(p);
+    let linked = |p: &Path| fs::is_symlink(&p);
     let hidden = dir.join(".notecraft");
     !linked(&hidden) && !linked(&version_dir(dir)) && !linked(&blobs_dir(dir))
 }
@@ -436,14 +436,14 @@ fn drop_unused_blobs(dir: &Path, versions: &[PathBuf]) {
         Ok(entries) => entries
             .flatten()
             .map(|e| e.path())
-            .filter(|p| fs::is_dir(p) && p.file_name().and_then(|n| n.to_str()).is_some_and(valid_version_id))
+            .filter(|p| fs::is_dir(&p) && p.file_name().and_then(|n| n.to_str()).is_some_and(valid_version_id))
             .collect(),
         Err(_) => return,
     };
     if all.iter().any(|v| !fs::is_file(v.join("version.toml"))) {
         return;
     }
-    for version in versions.iter().chain(all.iter()).filter(|v| fs::is_dir(v)) {
+    for version in versions.iter().chain(all.iter()).filter(|v| fs::is_dir(&v)) {
         match read_manifest(version) {
             Ok(kept) => used.extend(kept.unwrap_or_default().into_iter().filter_map(|k| k.blob)),
             // A list that cannot be read may name any copy: none is taken away.
@@ -468,7 +468,7 @@ fn valid_version_id(id: &str) -> bool {
 }
 
 fn snapshot_current(dir: &Path, file: &Path, force: bool) -> Result<()> {
-    if !fs::is_file(file) {
+    if !fs::is_file(&file) {
         return Ok(());
     }
     let versions = version_dir(dir);
@@ -476,7 +476,7 @@ fn snapshot_current(dir: &Path, file: &Path, force: bool) -> Result<()> {
     let mut existing: Vec<PathBuf> = match fs::read_dir(&versions) {
         Ok(entries) => entries
             .filter_map(|entry| entry.ok().map(|e| e.path()))
-            .filter(|path| fs::is_dir(path) && path.file_name().and_then(|n| n.to_str()).is_some_and(valid_version_id))
+            .filter(|path| fs::is_dir(&path) && path.file_name().and_then(|n| n.to_str()).is_some_and(valid_version_id))
             .collect(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(StoreError::io("read", &versions, e)),
@@ -1826,7 +1826,7 @@ mod tests {
             set_read_only(&dir, false).expect("unlock");
             assert!(!read_only(&dir).expect("read"), "{format:?}: unlocked");
             assert!(!load_page(&dir).expect("load").read_only, "{format:?}: the loaded page is editable again");
-            let text = std::fs::read_to_string(dir.join(match format {
+            let text = crate::fs::read_to_string(dir.join(match format {
                 PageFormat::Html => "index.html",
                 PageFormat::Cmgfm => "index.md",
             }))
@@ -1853,7 +1853,7 @@ mod tests {
             )
             .expect("save");
             set_read_only(&dir, true).expect("lock");
-            let before = std::fs::read_to_string(dir.join(match format {
+            let before = crate::fs::read_to_string(dir.join(match format {
                 PageFormat::Html => "index.html",
                 PageFormat::Cmgfm => "index.md",
             }))
@@ -1861,7 +1861,7 @@ mod tests {
 
             assert!(ops::set_title(&dir, "Renamed").is_err(), "{format:?}: a locked page keeps its title");
             assert!(save_body(&dir, "Changed").is_err(), "{format:?}: a locked page keeps its words");
-            let after = std::fs::read_to_string(dir.join(match format {
+            let after = crate::fs::read_to_string(dir.join(match format {
                 PageFormat::Html => "index.html",
                 PageFormat::Cmgfm => "index.md",
             }))
@@ -1880,7 +1880,7 @@ mod tests {
     fn a_lock_must_be_stored_and_a_locked_page_keeps_its_words_through_a_restore() {
         let (_t, dir) = setup("lock-stored", PageFormat::Html);
         let file = dir.join("index.html");
-        std::fs::write(&file, "<p>no head at all</p>").expect("write");
+        crate::fs::write(&file, "<p>no head at all</p>").expect("write");
         assert!(set_read_only(&dir, true).is_err(), "a page without a head cannot be locked");
         assert!(!read_only(&dir).expect("read"), "and it stays editable");
 

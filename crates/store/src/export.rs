@@ -2,11 +2,11 @@
 //! publishes it. Original formats and metadata survive, unlike Save a Copy's new identities.
 //! A scoped export keeps its notebook ancestry and includes local link dependencies.
 
+use crate::fs;
 use crate::{Result, StoreError, links, tree};
 use notecraft_formats::{frontmatter, html};
 use notecraft_model::{NodeKind, PageFormat};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -122,7 +122,7 @@ impl Prepared {
     /// already exclusive to this call and removed whole on failure, so a rename added nothing.
     pub fn write(&self, folder: &Path) -> Result<PathBuf> {
         let folder = canonical(folder)?;
-        if !folder.is_dir() || folder.starts_with(&self.notebook) {
+        if !fs::is_dir(&folder) || folder.starts_with(&self.notebook) {
             return Err(StoreError::invalid("choose a destination folder outside the source notebook"));
         }
         let base = format!("{}-export", tree::folder_name(&self.notebook));
@@ -174,7 +174,7 @@ impl Prepared {
     }
 
     fn read(&self, path: &Path) -> Result<Vec<u8>> {
-        let file = fs::File::open(path).map_err(|e| StoreError::io("read export", path, e))?;
+        let file = fs::open_read(path).map_err(|e| StoreError::io("read export", path, e))?;
         let mut bytes = Vec::new();
         file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|e| StoreError::io("read export", path, e))?;
         if bytes.len() > MAX_BYTES {
@@ -259,7 +259,7 @@ impl Prepared {
                     {
                         return Err(StoreError::invalid("export refuses references through symbolic links"));
                     }
-                    let target = if target.exists() { canonical(&target)? } else { target };
+                    let target = if fs::exists(&target) { canonical(&target)? } else { target };
                     if !target.starts_with(&self.notebook)
                         || target.components().any(|c| [".notecraft", ".git", ".hg", ".svn"].iter().any(|name| c.as_os_str() == *name))
                     {
@@ -330,15 +330,15 @@ mod tests {
         fs::write(nb.join(".git/config"), "not content").expect("config");
         let file = page.join("index.html");
         let original = fs::read(&file).expect("source");
-        let permissions = fs::metadata(&file).expect("metadata").permissions();
+        let permissions = std::fs::metadata(&file).expect("metadata").permissions();
         let mut readonly = permissions.clone();
         readonly.set_readonly(true);
-        fs::set_permissions(&file, readonly).expect("read only");
+        std::fs::set_permissions(&file, readonly).expect("read only");
         let prepared = prepare(&nb, None);
-        fs::set_permissions(&file, permissions).expect("restore permissions");
+        std::fs::set_permissions(&file, permissions).expect("restore permissions");
         let exported = prepared.expect("read only preparation").write(t.path()).expect("publish");
         assert_eq!(fs::read(exported.join("section/page/index.html")).expect("page"), original);
-        assert!(!exported.join(".git").exists());
+        assert!(!fs::exists(exported.join(".git")));
         assert_eq!(fs::read(file).expect("source unchanged"), original);
     }
 
@@ -381,7 +381,7 @@ mod tests {
         assert!(matches!(&error, StoreError::Io { action: "write export", .. }), "{error}");
         assert_eq!(fs::read_dir(&destination).expect("cleaned destination").count(), 1);
         assert_eq!(fs::read(destination.join("keep.txt")).expect("existing file"), b"unrelated");
-        assert!(page.join("index.html").is_file());
+        assert!(fs::is_file(page.join("index.html")));
     }
 
     /// Network shares refuse to rename a folder of just-written files, so publishing must not
@@ -399,7 +399,7 @@ mod tests {
         let reserved = exported.parent().expect("reserved export folder");
         let entries: Vec<_> = fs::read_dir(reserved).expect("reserved").map(|e| e.expect("entry").file_name()).collect();
         assert_eq!(entries, vec![exported.file_name().expect("notebook folder").to_os_string()]);
-        assert!(exported.join("section/page/index.html").is_file());
+        assert!(fs::is_file(exported.join("section/page/index.html")));
     }
 
     #[test]
@@ -510,6 +510,6 @@ mod tests {
         fs::write(&file, b"keep").expect("file");
         assert!(prepared.write(&file).is_err());
         assert_eq!(fs::read(&file).expect("unchanged"), b"keep");
-        assert!(!nb.join("book-export").exists());
+        assert!(!fs::exists(nb.join("book-export")));
     }
 }
