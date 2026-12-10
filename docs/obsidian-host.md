@@ -40,10 +40,15 @@ Rules the parent enforces:
 Parent to app (unsolicited): `nc:changed` `{ paths }` when Syncthing or another app changes files
 under the root, so the app can reload.
 
+## Saving (decided by the owner, 2026-12-10)
+
+- After a change, the app waits about one second with no further edits, then writes only the
+  page that changed (`nc:write`).
+- Closing a page or the tab saves right away, without waiting for the pause.
+
 ## Open items
 
 - Unsaved changes on close: saved automatically (decided by the owner, 2026-12-10). Unlike PdfCraft, which discards them.
 - Save As for pages (copy a page folder, including `assets/`).
-- Password-protected sections: the web build keeps them in browser storage today; they need a
-  vault-backed store, or stay out of the Obsidian build.
+- Password-protected sections: left out of the Obsidian build (decided by the owner, 2026-12-10).
 - Testing: the wasm build can't run in this sandbox. The first check is CI.
