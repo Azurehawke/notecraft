@@ -76,3 +76,15 @@ Steps:
 - Step 3: the plugin side: load the bundle, send the tree, and drain the queue (`src/bridge.ts`
   already handles the requests).
 - Each step needs a build on the server (about 10 minutes) and a test in the browser.
+
+## Step 2 findings (2026-12-10)
+
+- The web app's entry (`apps/notecraft-web/src/main.rs`, from `web.diff`) is built around
+  Playground: notebooks live in the in-memory folder `/NoteCraft` (`crates/model/src/playground.rs`),
+  and changes are copied to and from the page through `globalThis.playgroundFiles`.
+- That hook is a file bridge already. The Obsidian plugin could implement the same hook, which
+  would be less work than a new message protocol. Decide before writing step 2:
+  (a) replace the Playground in-memory folder with `BridgeVault` and keep Playground's hook only
+  for its own features, or (b) keep `playgroundFiles` and feed it from the plugin.
+- Not started in code. Needs a read of `crates/model/src/playground.rs` and the `playgroundFiles`
+  callers in `web.diff` first.
