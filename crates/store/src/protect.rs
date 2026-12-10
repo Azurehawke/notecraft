@@ -24,9 +24,9 @@
 //! since it was unlocked is only in the plain files.
 
 use crate::error::{Result, StoreError};
+use crate::fs;
 use crate::tree::{self, read_node};
 use notecraft_model::{NodeKind, kv};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The sealed file a protected section keeps its content in.
@@ -152,7 +152,7 @@ fn content(section: &Path) -> Result<Vec<PathBuf>> {
 /// sealed file holds all of it.
 fn tidy(section: &Path) -> Result<()> {
     for path in content(section)? {
-        let gone = if path.is_dir() { crate::ops::remove_tree(&path) } else { fs::remove_file(&path) };
+        let gone = if fs::is_dir(&path) { crate::ops::remove_tree(&path) } else { fs::remove_file(&path) };
         gone.map_err(|e| StoreError::io("delete", &path, e))?;
     }
     remove_mark(section)
@@ -206,11 +206,11 @@ fn pack(section: &Path) -> Result<zeroize::Zeroizing<Vec<u8>>> {
         }
     }
     fn walk(dir: &Path, prefix: &str, out: &mut Vec<u8>) -> Result<()> {
-        let mut entries: Vec<fs::DirEntry> = fs::read_dir(dir)
+        let mut entries: Vec<fs::Entry> = fs::read_dir(dir)
             .map_err(|e| StoreError::io("read", dir, e))?
             .collect::<std::io::Result<_>>()
             .map_err(|e| StoreError::io("read", dir, e))?;
-        entries.sort_by_key(fs::DirEntry::file_name);
+        entries.sort_by_key(fs::Entry::file_name);
         for entry in entries {
             let name = entry.file_name();
             let Some(name) = name.to_str() else {
@@ -231,10 +231,10 @@ fn pack(section: &Path) -> Result<zeroize::Zeroizing<Vec<u8>>> {
     let mut out = zeroize::Zeroizing::new(b"NCPACK1\0".to_vec());
     for path in content(section)? {
         let name = tree::folder_name(&path);
-        if path.is_dir() {
+        if fs::is_dir(&path) {
             put(&mut out, b'd', &name, None);
             walk(&path, &name, &mut out)?;
-        } else if path.is_file() {
+        } else if fs::is_file(&path) {
             let bytes = zeroize::Zeroizing::new(fs::read(&path).map_err(|e| StoreError::io("read", &path, e))?);
             put(&mut out, b'f', &name, Some(&bytes));
         }
@@ -602,7 +602,7 @@ mod tests {
         while let Some(d) = stack.pop() {
             for entry in fs::read_dir(&d).into_iter().flatten().flatten() {
                 let p = entry.path();
-                if p.is_dir() {
+                if fs::is_dir(&p) {
                     stack.push(p);
                 } else if fs::read(&p).is_ok_and(|b| b.windows(SECRET.len()).any(|w| w == SECRET.as_bytes())) {
                     out.push(p);
@@ -639,7 +639,7 @@ mod tests {
             add(&page, format, "And later: tapioca.");
             lock(&section, &key).expect("lock");
             assert!(readable(&book).is_empty());
-            assert!(!page.exists());
+            assert!(!fs::exists(&page));
 
             let _key = unlock(&section, "hunter2").expect("unlock again");
             let body = page::load_page(&page).expect("page").body;
@@ -661,7 +661,7 @@ mod tests {
             assert!(made.as_ref().is_err_and(is_locked_error), "{made:?}");
             assert!(ops::move_node(&loose, &section).is_err_and(|e| is_locked_error(&e)));
             assert!(ops::copy_node(&loose, &section).is_err_and(|e| is_locked_error(&e)));
-            assert!(loose.is_dir());
+            assert!(fs::is_dir(&loose));
         }
     }
 
@@ -685,7 +685,7 @@ mod tests {
             set_mark(&section, "opening").expect("mark");
             assert!(recover(&book).is_empty());
             assert_eq!(state(&section), Some(State::Locked));
-            assert!(!page.exists());
+            assert!(!fs::exists(&page));
             assert!(readable(&book).is_empty());
         }
     }
@@ -704,7 +704,7 @@ mod tests {
             lock(&section, &key).expect("lock");
             unprotect(&section, "third").expect("unprotect");
             assert_eq!(state(&section), None);
-            assert!(!section.join(SEALED).exists());
+            assert!(!fs::exists(section.join(SEALED)));
             assert!(page::load_page(&page).expect("page").body.contains(SECRET));
             assert!(!fs::read_to_string(section.join("_node.toml")).expect("node").contains("protected"));
             assert!(!readable(&book).is_empty());
@@ -725,7 +725,7 @@ mod tests {
             // A page deleted while the section is open is gone, not kept readable in the bin.
             let inner = tree::child_dirs(&page).into_iter().next().expect("subpage");
             assert_eq!(crate::recycle::delete(&book, &inner).expect("delete"), 1);
-            assert!(!inner.exists());
+            assert!(!fs::exists(&inner));
             assert!(crate::recycle::delete(&book, &section).is_err(), "an open section is locked before it is deleted");
             lock(&section, &key).expect("lock");
             crate::recycle::delete(&book, &section).expect("delete the locked section");

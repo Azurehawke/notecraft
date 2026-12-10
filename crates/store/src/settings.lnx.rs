@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 pub(super) fn notebooks_dir(home: &Path, config_home: Option<&Path>) -> PathBuf {
     let config = config_home.filter(|path| path.is_absolute()).map_or_else(|| home.join(".config"), Path::to_path_buf);
-    std::fs::read_to_string(config.join("user-dirs.dirs"))
+    crate::fs::read_to_string(config.join("user-dirs.dirs"))
         .ok()
         .and_then(|settings| documents_dir(&settings, home))
         .map_or_else(|| super::default_notebooks_dir_for_home(home), |documents| documents.join("NoteCraft"))
@@ -59,11 +59,11 @@ mod tests {
         let home = tmp.path();
         let config = home.join(".config");
         assert_eq!(notebooks_dir(home, None), home.join("Documents").join("NoteCraft"));
-        std::fs::create_dir(&config).expect("config folder");
+        crate::fs::create_dir(&config).expect("config folder");
         let file = config.join("user-dirs.dirs");
-        std::fs::write(&file, "XDG_DOCUMENTS_DIR=\"relative/folder\"\n").expect("invalid value");
+        crate::fs::write(&file, "XDG_DOCUMENTS_DIR=\"relative/folder\"\n").expect("invalid value");
         assert_eq!(notebooks_dir(home, None), home.join("Documents").join("NoteCraft"));
-        std::fs::write(&file, "XDG_DOCUMENTS_DIR=\"$HOME/Docs\"\n").expect("documents folder");
+        crate::fs::write(&file, "XDG_DOCUMENTS_DIR=\"$HOME/Docs\"\n").expect("documents folder");
         assert_eq!(notebooks_dir(home, Some(Path::new("relative"))), home.join("Docs").join("NoteCraft"));
     }
 
@@ -81,8 +81,8 @@ mod tests {
         let tmp = crate::testing::TempDir::new("xdg-notebooks");
         let home = tmp.path();
         let config = home.join("config");
-        std::fs::create_dir(&config).expect("config folder");
-        std::fs::write(config.join("user-dirs.dirs"), "XDG_DOCUMENTS_DIR=\"$HOME/Documentos compartidos\"\n").expect("XDG config");
+        crate::fs::create_dir(&config).expect("config folder");
+        crate::fs::write(config.join("user-dirs.dirs"), "XDG_DOCUMENTS_DIR=\"$HOME/Documentos compartidos\"\n").expect("XDG config");
         assert_eq!(notebooks_dir(home, Some(&config)), home.join("Documentos compartidos").join("NoteCraft"));
     }
 }

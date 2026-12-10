@@ -19,10 +19,10 @@
 //! copy with ids of its own beside what is there: a backup never overwrites the current notes.
 
 use crate::error::{Result, StoreError};
+use crate::fs;
 use crate::settings::Settings;
 use crate::tree;
 use notecraft_model::{NodeKind, id::new_id, kv, time};
-use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 /// The settings keys. `backup_folder` empty or missing means no folder was chosen yet.
@@ -182,7 +182,7 @@ fn incomplete(live: &Path, before: &std::collections::HashMap<String, PathBuf>, 
             }
             if let crate::links::Link::Missing(missing) = crate::links::resolve(copy, &page, &reference.target)
                 && let Ok(inside) = missing.strip_prefix(copy)
-                && live.join(inside).exists()
+                && fs::exists(live.join(inside))
             {
                 return Some(format!("{} changed while it was being copied", inside.display()));
             }
