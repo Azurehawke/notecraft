@@ -225,6 +225,11 @@ index 0000000..f4394fb
 +        }
 +        Ok(notebook)
 +    }
++    /// Opened by the Obsidian plugin: it keeps the notebooks in the vault and has no Welcome notebook to install.
++    fn obsidian_host() -> bool {
++        js_sys::Reflect::get(&js_sys::global(), &"notecraftObsidian".into()).ok().is_some_and(|v| v.is_truthy())
++    }
++
 +    fn api() -> Option<JsValue> {
 +        js_sys::Reflect::get(&js_sys::global(), &"playgroundFiles".into()).ok().filter(JsValue::is_object)
 +    }
@@ -551,7 +556,7 @@ index 0000000..f4394fb
 +            if !persist && !invited() {
 +                load_browser_settings();
 +            }
-+            let welcome_page = if !invited() { Some(ensure_welcome_notebook().await) } else { None };
++            let welcome_page = if !invited() && !obsidian_host() { Some(ensure_welcome_notebook().await) } else { None };
 +            let document = web_sys::window().and_then(|w| w.document()).expect("no document");
 +            if !persist && let Some(notice) = document.get_element_by_id("notecraft_storage_notice") {
 +                notice.set_text_content(Some(notecraft_ui_egui::i18n::t_id("ui.session_only_storage_notice")));

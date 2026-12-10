@@ -28,6 +28,7 @@ def main() -> int:
     parser.add_argument("out", type=Path)
     parser.add_argument("--version", default="")
     parser.add_argument("--commit", default="")
+    parser.add_argument("--exclude", action="append", default=[], help="a file to leave out, by name")
     args = parser.parse_args()
 
     index = (args.build / "index.html").read_text(encoding="utf-8")
@@ -43,7 +44,7 @@ def main() -> int:
     files = []
     for path in sorted(p for p in args.build.rglob("*") if p.is_file()):
         rel = path.relative_to(args.build).as_posix()
-        if rel != "index.html":
+        if rel != "index.html" and rel not in args.exclude:
             files.append((rel, path.read_bytes()))
     names = {name for name, _ in files}
     entry = {"js": clean(js.group(1)), "wasm": clean(wasm.group(1))}
