@@ -37,9 +37,7 @@ pub struct BridgeVault {
 
 fn meta_of(node: &Node) -> Meta {
     match node {
-        Node::File { bytes, modified } => {
-            Meta { len: bytes.len() as u64, file: true, dir: false, symlink: false, modified: Some(*modified) }
-        }
+        Node::File { bytes, modified } => Meta { len: bytes.len() as u64, file: true, dir: false, symlink: false, modified: Some(*modified) },
         Node::Dir => Meta { len: 0, file: false, dir: true, symlink: false, modified: Some(UNIX_EPOCH) },
     }
 }
@@ -292,11 +290,7 @@ impl Vault for BridgeVault {
     }
 
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
-        if self.nodes.lock().expect(LOCK).contains_key(path) {
-            Ok(path.to_path_buf())
-        } else {
-            Err(not_found(path))
-        }
+        if self.nodes.lock().expect(LOCK).contains_key(path) { Ok(path.to_path_buf()) } else { Err(not_found(path)) }
     }
 
     fn read_link(&self, _path: &Path) -> io::Result<PathBuf> {
@@ -323,11 +317,7 @@ mod tests {
         let v = notebook();
         assert_eq!(v.read(Path::new("NoteCraft/book/page/index.html")).unwrap(), b"<p>hi</p>");
         assert!(v.metadata(Path::new("NoteCraft/book")).unwrap().is_dir());
-        let names: Vec<String> = v
-            .read_dir(Path::new("NoteCraft/book"))
-            .unwrap()
-            .map(|e| e.unwrap().path().display().to_string())
-            .collect();
+        let names: Vec<String> = v.read_dir(Path::new("NoteCraft/book")).unwrap().map(|e| e.unwrap().path().display().to_string()).collect();
         assert_eq!(names, vec!["NoteCraft/book/page"]);
         assert!(v.take_changes().is_empty(), "loading must not queue changes");
     }
@@ -352,10 +342,7 @@ mod tests {
     fn writes_need_their_folder_and_create_new_refuses_existing() {
         let v = notebook();
         assert_eq!(v.write(Path::new("NoteCraft/missing/x.html"), b"x").unwrap_err().kind(), io::ErrorKind::NotFound);
-        assert_eq!(
-            v.create_new(Path::new("NoteCraft/book/page/index.html"), b"x").unwrap_err().kind(),
-            io::ErrorKind::AlreadyExists
-        );
+        assert_eq!(v.create_new(Path::new("NoteCraft/book/page/index.html"), b"x").unwrap_err().kind(), io::ErrorKind::AlreadyExists);
     }
 
     #[test]
@@ -395,9 +382,6 @@ mod tests {
     #[test]
     fn a_folder_with_contents_cannot_be_removed_alone() {
         let v = notebook();
-        assert_eq!(
-            v.remove_dir(Path::new("NoteCraft/book")).unwrap_err().kind(),
-            io::ErrorKind::DirectoryNotEmpty
-        );
+        assert_eq!(v.remove_dir(Path::new("NoteCraft/book")).unwrap_err().kind(), io::ErrorKind::DirectoryNotEmpty);
     }
 }
